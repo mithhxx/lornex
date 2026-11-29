@@ -6,20 +6,82 @@ require('dotenv').config();
 
 const productRoutes = require('./routes/productRoutes');
 const userRoutes = require('./routes/userRoutes');
-const orderRoutes = require('./routes/orderRoutes'); // പുതുതായി ചേർത്തത്
+const orderRoutes = require('./routes/orderRoutes');
+const adminRoutes = require('./routes/adminRoutes');
+const { StoreConfig, Category, Banner, SupportTicket } = require('./models/StoreModels');
 
 const app = express();
 
 // Middlewares
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// Routes
+// Main API Routes
 app.use('/api/products', productRoutes);
 app.use('/api/users', userRoutes);
-app.use('/api/orders', orderRoutes); // പുതുതായി ചേർത്തത്
-app.use('/api/admin', require('./routes/adminRoutes'));
+app.use('/api/orders', orderRoutes);
+app.use('/api/admin', adminRoutes);
+
+// --- PUBLIC STOREFRONT ENDPOINTS (Frontend-ലേക്ക് നേരിട്ട് ഡാറ്റ എടുക്കാൻ) ---
+
+// 1. Store Config (Theme, Homepage Sections, GST, Shipping, Support Contacts, CMS Pages)
+app.get('/api/store/config', async (req, res) => {
+  try {
+    let config = await StoreConfig.findOne({ key: 'LORNEX_MAIN_CONFIG' });
+    if (!config) config = await StoreConfig.create({ key: 'LORNEX_MAIN_CONFIG' });
+    res.json(config);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// 2. Active Categories & Banners for Homepage
+app.get('/api/store/home-data', async (req, res) => {
+  try {
+    const categories = await Category.find({ status: 'Active' }).sort({ createdAt: -1 });
+    const banners = await Banner.find({ isActive: true }).sort({ createdAt: -1 });
+    res.json({ categories, banners });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// 3. Delivery Availability & Estimated Delivery Check by Pincode
+app.get('/api/store/check-pincode/:pincode', async (req, res) => {
+  try {
+    const { pincode } = req.params;
+    const config = await StoreConfig.findOne({ key: 'LORNEX_MAIN_CONFIG' });
+    const serviceableList = config?.shipping?.serviceablePincodes
+      ? config.shipping.serviceablePincodes.split(',').map((p) => p.trim())
+      : [];
+
+    const isServiceable = serviceableList.length === 0 || serviceableList.includes(pincode);
+    const estimatedDays = config?.shipping?.estimatedDays || 4;
+
+    res.json({
+      pincode,
+      available: isServiceable,
+      estimatedDays,
+      message: isServiceable
+        ? `Delivery available in ${estimatedDays} days`
+        : 'Currently not deliverable to this pincode'
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// 4. Customer Support Ticket Submit (Help Center / Contact Us)
+app.post('/api/store/support', async (req, res) => {
+  try {
+    const ticket = await SupportTicket.create(req.body);
+    res.status(201).json({ message: 'Support request submitted successfully', ticket });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
 
 // Test Route
 app.get('/', (req, res) => {
