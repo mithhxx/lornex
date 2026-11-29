@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  LayoutDashboard, Package, Image as ImageIcon, Layers, ShoppingBag, Users,
+  LayoutDashboard, Package, Layers, ShoppingBag, Users,
   CreditCard, AlertTriangle, Ticket, MonitorPlay, LayoutTemplate, Palette,
   Truck, Percent, Star, BarChart3, Bell, FileText, Settings, Search, Plus,
-  Edit3, Trash2, Upload, CheckCircle2, XCircle, Printer, Download, Eye,
-  ArrowUp, ArrowDown, GripVertical, Shield, Lock, LogOut, RefreshCw, Menu, X,
-  Smartphone, Tablet, Monitor, RotateCcw, Save, Ban, Check, Sparkles
+  Edit3, Trash2, Upload, Printer, Download,
+  ArrowUp, ArrowDown, GripVertical, LogOut, RefreshCw, Menu, X,
+  Smartphone, Tablet, Monitor, Sparkles, Gift, HelpCircle, Send
 } from 'lucide-react';
 
 const API_BASE = 'http://localhost:5000/api';
@@ -15,10 +15,12 @@ const SIDEBAR_MODULES = [
   { id: 'products', label: 'Products & Images', icon: Package },
   { id: 'categories', label: 'Categories', icon: Layers },
   { id: 'orders', label: 'Orders & Invoices', icon: ShoppingBag },
-  { id: 'customers', label: 'Customers', icon: Users },
+  { id: 'customers', label: 'Customers & Users', icon: Users },
   { id: 'payments', label: 'Payments & Refunds', icon: CreditCard },
   { id: 'inventory', label: 'Inventory & Stock', icon: AlertTriangle },
   { id: 'coupons', label: 'Coupons & Offers', icon: Ticket },
+  { id: 'giftcards', label: 'Gift Cards', icon: Gift },
+  { id: 'support', label: 'Support Tickets', icon: HelpCircle },
   { id: 'banners', label: 'Banner Manager', icon: MonitorPlay },
   { id: 'homepage', label: 'Homepage Builder', icon: LayoutTemplate },
   { id: 'theme', label: 'Live Theme Editor', icon: Palette },
@@ -51,11 +53,13 @@ export default function AdminDashboard() {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [registeredUsers, setRegisteredUsers] = useState([]);
   const [coupons, setCoupons] = useState([]);
+  const [giftCards, setGiftCards] = useState([]);
+  const [supportTickets, setSupportTickets] = useState([]);
   const [banners, setBanners] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [config, setConfig] = useState(null);
-  const [blockedPhones, setBlockedPhones] = useState([]);
 
   // --- PRODUCT MODAL & MULTI-IMAGE UPLOAD STATES ---
   const [productModalOpen, setProductModalOpen] = useState(false);
@@ -65,7 +69,7 @@ export default function AdminDashboard() {
   const [zoomImage, setZoomImage] = useState(null);
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [productForm, setProductForm] = useState({
-    name: '', sku: '', description: '', price: '', discountPrice: '',
+    name: '', brand: 'Lornex', sku: '', description: '', price: '', discountPrice: '',
     category: '', subcategory: '', sizes: '', colors: '', stock: 10,
     status: 'Active', isFeatured: false, isBestSeller: false, isNewArrival: true,
     images: [], mainImage: '', videoUrl: ''
@@ -75,14 +79,18 @@ export default function AdminDashboard() {
   const [orderStatusFilter, setOrderStatusFilter] = useState('ALL');
   const [selectedOrderInvoice, setSelectedOrderInvoice] = useState(null);
 
-  // --- CATEGORY, COUPON, BANNER FORMS ---
+  // --- CATEGORY, COUPON, GIFT CARD, BANNER FORMS ---
   const [catForm, setCatForm] = useState({ name: '', image: '', subcategories: '', status: 'Active' });
   const [couponForm, setCouponForm] = useState({
     code: '', discountType: 'percentage', discountValue: 10, minOrderAmount: 499, expiryDate: '', status: 'Active'
   });
+  const [giftCardForm, setGiftCardForm] = useState({
+    code: '', initialAmount: 500, recipientEmail: '', expiryDate: ''
+  });
   const [bannerForm, setBannerForm] = useState({
     title: '', description: '', image: '', buttonText: 'Shop Now', buttonLink: '/products', isActive: true
   });
+  const [ticketReplies, setTicketReplies] = useState({});
 
   // --- THEME EDITOR PREVIEW STATE ---
   const [previewDevice, setPreviewDevice] = useState('desktop');
@@ -110,11 +118,14 @@ export default function AdminDashboard() {
   const loadAllData = async () => {
     setLoading(true);
     try {
-      const [prodRes, catRes, ordRes, coupRes, banRes, revRes, cfgRes] = await Promise.all([
+      const [prodRes, catRes, ordRes, userRes, coupRes, giftRes, supRes, banRes, revRes, cfgRes] = await Promise.all([
         fetch(`${API_BASE}/admin/products`).then((r) => r.json()).catch(() => []),
         fetch(`${API_BASE}/admin/categories`).then((r) => r.json()).catch(() => []),
         fetch(`${API_BASE}/orders`).then((r) => r.json()).catch(() => []),
+        fetch(`${API_BASE}/admin/users`).then((r) => r.json()).catch(() => []),
         fetch(`${API_BASE}/admin/coupons`).then((r) => r.json()).catch(() => []),
+        fetch(`${API_BASE}/admin/giftcards`).then((r) => r.json()).catch(() => []),
+        fetch(`${API_BASE}/admin/support`).then((r) => r.json()).catch(() => []),
         fetch(`${API_BASE}/admin/banners`).then((r) => r.json()).catch(() => []),
         fetch(`${API_BASE}/admin/reviews`).then((r) => r.json()).catch(() => []),
         fetch(`${API_BASE}/admin/config`).then((r) => r.json()).catch(() => null),
@@ -122,14 +133,17 @@ export default function AdminDashboard() {
       setProducts(Array.isArray(prodRes) ? prodRes : []);
       setCategories(Array.isArray(catRes) ? catRes : []);
       setOrders(Array.isArray(ordRes) ? ordRes : []);
+      setRegisteredUsers(Array.isArray(userRes) ? userRes : []);
       setCoupons(Array.isArray(coupRes) ? coupRes : []);
+      setGiftCards(Array.isArray(giftRes) ? giftRes : []);
+      setSupportTickets(Array.isArray(supRes) ? supRes : []);
       setBanners(Array.isArray(banRes) ? banRes : []);
       setReviews(Array.isArray(revRes) ? revRes : []);
       if (cfgRes) {
         setConfig(cfgRes);
         applyThemeToDocument(cfgRes.theme);
       }
-    } catch (err) {
+    } catch {
       notify('Error syncing with MongoDB backend', 'error');
     } finally {
       setLoading(false);
@@ -178,7 +192,7 @@ export default function AdminDashboard() {
         }
         notify('Uploaded directly from device!');
       }
-    } catch (err) {
+    } catch {
       notify('File upload failed. Check server.', 'error');
     } finally {
       setLoading(false);
@@ -188,14 +202,26 @@ export default function AdminDashboard() {
   // --- SAVE PRODUCT (ADD / EDIT) ---
   const handleSaveProduct = async (e) => {
     e.preventDefault();
+    const parsedSizes = typeof productForm.sizes === 'string'
+      ? productForm.sizes.split(',').map((s) => s.trim()).filter(Boolean)
+      : productForm.sizes;
+    const parsedColors = typeof productForm.colors === 'string'
+      ? productForm.colors.split(',').map((c) => c.trim()).filter(Boolean)
+      : productForm.colors;
+    const mainImg = productForm.mainImage || productForm.images[0] || '';
+
     const payload = {
       ...productForm,
-      price: Number(productForm.price),
+      image: mainImg,
+      mainImage: mainImg,
+      price: Number(productForm.discountPrice || productForm.price),
+      originalPrice: Number(productForm.price),
       discountPrice: Number(productForm.discountPrice || 0),
       stock: Number(productForm.stock),
-      sizes: typeof productForm.sizes === 'string' ? productForm.sizes.split(',').map((s) => s.trim()).filter(Boolean) : productForm.sizes,
-      colors: typeof productForm.colors === 'string' ? productForm.colors.split(',').map((c) => c.trim()).filter(Boolean) : productForm.colors,
-      mainImage: productForm.mainImage || productForm.images[0] || ''
+      countInStock: Number(productForm.stock),
+      sizes: parsedSizes,
+      colors: parsedColors,
+      colours: parsedColors,
     };
 
     const url = editingProduct ? `${API_BASE}/admin/products/${editingProduct._id}` : `${API_BASE}/admin/products`;
@@ -220,8 +246,8 @@ export default function AdminDashboard() {
   const openAddProductModal = () => {
     setEditingProduct(null);
     setProductForm({
-      name: '', sku: `LRX-${Math.floor(1000 + Math.random() * 9000)}`, description: '',
-      price: '', discountPrice: '', category: categories[0]?.name || 'Watches',
+      name: '', brand: 'Lornex', sku: `LRX-${Math.floor(1000 + Math.random() * 9000)}`, description: '',
+      price: '', discountPrice: '', category: categories[0]?.name || 'Smart Watches',
       subcategory: '', sizes: 'Free Size', colors: 'Black, Silver', stock: 15,
       status: 'Active', isFeatured: false, isBestSeller: false, isNewArrival: true,
       images: [], mainImage: '', videoUrl: ''
@@ -233,6 +259,7 @@ export default function AdminDashboard() {
     setEditingProduct(prod);
     setProductForm({
       ...prod,
+      brand: prod.brand || 'Lornex',
       sizes: Array.isArray(prod.sizes) ? prod.sizes.join(', ') : '',
       colors: Array.isArray(prod.colors) ? prod.colors.join(', ') : '',
     });
@@ -280,7 +307,20 @@ export default function AdminDashboard() {
     }
   };
 
-  // --- SAVE CONFIG (THEME, HOMEPAGE, SHIPPING, TAX, CMS) ---
+  // --- PROCESS REFUND ---
+  const handleUpdateRefundStatus = async (orderId, refundStatus) => {
+    const res = await fetch(`${API_BASE}/admin/orders/${orderId}/refund`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refundStatus })
+    });
+    if (res.ok) {
+      notify(`Refund marked as ${refundStatus}`);
+      loadAllData();
+    }
+  };
+
+  // --- SAVE CONFIG ---
   const handleSaveConfig = async (updatedFields, message = 'Settings saved to MongoDB!') => {
     const newConfig = { ...config, ...updatedFields };
     setConfig(newConfig);
@@ -297,42 +337,26 @@ export default function AdminDashboard() {
   // --- DERIVED METRICS & CUSTOMERS ---
   const metrics = useMemo(() => {
     const totalRevenue = orders
-      .filter((o) => o.status !== 'Cancelled')
+      .filter((o) => o.status !== 'Cancelled' && o.status !== 'Returned')
       .reduce((acc, o) => acc + (o.totalAmount || 0), 0);
-    const pendingOrders = orders.filter((o) => o.status === 'Pending').length;
+    const pendingOrders = orders.filter((o) => o.status === 'Pending' || o.status === 'Processing').length;
     const completedOrders = orders.filter((o) => o.status === 'Delivered').length;
-    const uniqueCustomersMap = new Map();
-    orders.forEach((o) => {
-      if (!uniqueCustomersMap.has(o.phone)) {
-        uniqueCustomersMap.set(o.phone, {
-          name: o.customerName,
-          phone: o.phone,
-          address: o.address,
-          totalOrders: 1,
-          totalSpent: o.totalAmount || 0,
-        });
-      } else {
-        const existing = uniqueCustomersMap.get(o.phone);
-        existing.totalOrders += 1;
-        existing.totalSpent += o.totalAmount || 0;
-      }
-    });
     return {
       totalProducts: products.length,
       totalOrders: orders.length,
-      totalCustomers: uniqueCustomersMap.size,
+      totalCustomers: registeredUsers.length || orders.length,
       totalRevenue,
       pendingOrders,
       completedOrders,
-      customersList: Array.from(uniqueCustomersMap.values()),
     };
-  }, [products, orders]);
+  }, [products, orders, registeredUsers]);
 
   // --- EXPORT CSV / EXCEL ---
   const exportOrdersCSV = () => {
-    const headers = ['OrderID,Customer,Phone,Amount,Status,Date'];
+    const headers = ['OrderID,Invoice,Customer,Phone,Amount,Payment,Status,Date'];
     const rows = orders.map(
-      (o) => `LRX-${o._id.slice(-6).toUpperCase()},"${o.customerName}",${o.phone},${o.totalAmount},${o.status},${new Date(o.createdAt).toLocaleDateString()}`
+      (o) =>
+        `LRX-${o._id.slice(-6).toUpperCase()},${o.invoiceNumber || ''},"${o.customerName}",${o.phone},${o.totalAmount},${o.paymentMethod || 'COD'},${o.status},${new Date(o.createdAt).toLocaleDateString()}`
     );
     const blob = new Blob([headers.concat(rows).join('\n')], { type: 'text/csv' });
     const link = document.createElement('a');
@@ -404,7 +428,6 @@ export default function AdminDashboard() {
   // ============================================================================
   return (
     <div className="min-h-screen bg-[#050914] text-white flex flex-col lg:flex-row antialiased">
-      {/* Toast Notification */}
       {toast && (
         <div
           className={`fixed bottom-5 right-5 z-50 px-5 py-3.5 rounded-2xl font-bold text-sm shadow-2xl border flex items-center gap-2.5 ${
@@ -479,7 +502,6 @@ export default function AdminDashboard() {
 
       {/* MAIN CONTENT AREA */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* TOP HEADER WITH GLOBAL SEARCH */}
         <header className="sticky top-0 z-30 bg-[#060b16]/95 border-b border-slate-800 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
@@ -492,7 +514,7 @@ export default function AdminDashboard() {
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
               <input
                 type="text"
-                placeholder="Global search products, orders, customers..."
+                placeholder="Global search products, orders, users..."
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
                 className="w-full h-10 pl-10 pr-4 rounded-xl bg-[#04070f] border border-slate-700 focus:border-cyan-400 focus:outline-none text-sm"
@@ -518,11 +540,8 @@ export default function AdminDashboard() {
           </div>
         </header>
 
-        {/* WORKSPACE */}
         <main className="flex-1 p-4 sm:p-8 overflow-y-auto space-y-6">
-          {/* ==============================================================
-              1. DASHBOARD OVERVIEW
-          ============================================================== */}
+          {/* 1. DASHBOARD OVERVIEW */}
           {activeTab === 'dashboard' && (
             <div className="space-y-6">
               <h2 className="text-2xl font-black">Store Overview</h2>
@@ -532,9 +551,9 @@ export default function AdminDashboard() {
                   { label: 'Total Revenue', val: `₹${metrics.totalRevenue.toLocaleString('en-IN')}`, color: 'text-emerald-400' },
                   { label: 'Total Orders', val: metrics.totalOrders, color: 'text-cyan-400' },
                   { label: 'Total Products', val: metrics.totalProducts, color: 'text-purple-400' },
-                  { label: 'Total Customers', val: metrics.totalCustomers, color: 'text-blue-400' },
+                  { label: 'Registered Users', val: metrics.totalCustomers, color: 'text-blue-400' },
                   { label: 'Pending Orders', val: metrics.pendingOrders, color: 'text-amber-400' },
-                  { label: 'Completed Orders', val: metrics.completedOrders, color: 'text-emerald-300' },
+                  { label: 'Delivered Orders', val: metrics.completedOrders, color: 'text-emerald-300' },
                 ].map((stat, i) => (
                   <div key={i} className="p-5 rounded-2xl bg-[#080d1a] border border-slate-800">
                     <span className="text-xs font-bold text-slate-400 uppercase">{stat.label}</span>
@@ -543,7 +562,6 @@ export default function AdminDashboard() {
                 ))}
               </div>
 
-              {/* Sales Overview Chart Bar & Recent Orders */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-5 p-6 rounded-2xl bg-[#080d1a] border border-slate-800">
                   <h3 className="text-lg font-black mb-4">Weekly Sales Pulse</h3>
@@ -580,7 +598,7 @@ export default function AdminDashboard() {
                       >
                         <div>
                           <span className="font-black text-cyan-300 text-sm">
-                            LRX-{ord._id.slice(-6).toUpperCase()}
+                            {ord.invoiceNumber || `LRX-${ord._id.slice(-6).toUpperCase()}`}
                           </span>
                           <span className="mx-2 text-slate-600">•</span>
                           <span className="font-bold text-sm">{ord.customerName}</span>
@@ -602,9 +620,7 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              2 & 3. PRODUCT & DIRECT DEVICE IMAGE MANAGEMENT
-          ============================================================== */}
+          {/* 2. PRODUCTS & IMAGES */}
           {activeTab === 'products' && (
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4">
@@ -643,7 +659,6 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
-              {/* Products Table */}
               <div className="rounded-2xl bg-[#080d1a] border border-slate-800 overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
@@ -660,7 +675,6 @@ export default function AdminDashboard() {
                       <th className="p-4">SKU & Category</th>
                       <th className="p-4">Price</th>
                       <th className="p-4">Stock</th>
-                      <th className="p-4">Badges</th>
                       <th className="p-4">Status</th>
                       <th className="p-4 text-right">Actions</th>
                     </tr>
@@ -691,30 +705,20 @@ export default function AdminDashboard() {
                             />
                             <div>
                               <div className="font-bold text-white">{prod.name}</div>
-                              <div className="text-xs text-slate-400">{prod.images?.length || 0} images</div>
+                              <div className="text-xs text-slate-400">{prod.brand || 'Lornex'}</div>
                             </div>
                           </td>
                           <td className="p-4">
                             <div className="text-xs font-bold text-cyan-300">{prod.sku}</div>
                             <div className="text-xs text-slate-400">{prod.category}</div>
                           </td>
-                          <td className="p-4">
-                            <div className="font-black text-emerald-400">
-                              ₹{(prod.discountPrice || prod.price).toLocaleString('en-IN')}
-                            </div>
-                            {prod.discountPrice > 0 && (
-                              <div className="text-xs line-through text-slate-500">₹{prod.price}</div>
-                            )}
+                          <td className="p-4 font-black text-emerald-400">
+                            ₹{(prod.discountPrice || prod.price).toLocaleString('en-IN')}
                           </td>
                           <td className="p-4 font-bold">
                             <span className={prod.stock <= 5 ? 'text-red-400' : 'text-white'}>
                               {prod.stock} units
                             </span>
-                          </td>
-                          <td className="p-4 space-x-1">
-                            {prod.isFeatured && <span className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">Featured</span>}
-                            {prod.isBestSeller && <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">Best Seller</span>}
-                            {prod.isNewArrival && <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 text-[10px] font-bold">New</span>}
                           </td>
                           <td className="p-4">
                             <span
@@ -749,9 +753,7 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              4. CATEGORY MANAGEMENT
-          ============================================================== */}
+          {/* 3. CATEGORIES */}
           {activeTab === 'categories' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <form
@@ -774,7 +776,7 @@ export default function AdminDashboard() {
                 <h3 className="text-xl font-black">Add Category</h3>
                 <input
                   type="text"
-                  placeholder="Category Name (e.g., Smart Watches)"
+                  placeholder="Category Name"
                   value={catForm.name}
                   onChange={(e) => setCatForm({ ...catForm, name: e.target.value })}
                   className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
@@ -789,7 +791,7 @@ export default function AdminDashboard() {
                 />
                 <label className="block p-3 rounded-xl border border-dashed border-cyan-400/50 text-center cursor-pointer text-sm text-cyan-300 font-bold">
                   <Upload className="w-4 h-4 inline mr-2" />
-                  Upload Category Image from Device
+                  Upload Category Image
                   <input
                     type="file"
                     accept="image/*"
@@ -828,15 +830,13 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              5. ORDER MANAGEMENT & INVOICE PRINTING
-          ============================================================== */}
+          {/* 4. ORDERS & INVOICES */}
           {activeTab === 'orders' && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-2xl font-black">Customer Orders ({orders.length})</h2>
                 <div className="flex flex-wrap gap-2">
-                  {['ALL', 'Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'].map((st) => (
+                  {['ALL', 'Pending', 'Processing', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Returned'].map((st) => (
                     <button
                       key={st}
                       onClick={() => setOrderStatusFilter(st)}
@@ -856,10 +856,10 @@ export default function AdminDashboard() {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                      <th className="p-4">Order ID</th>
+                      <th className="p-4">Invoice / ID</th>
                       <th className="p-4">Customer</th>
                       <th className="p-4">Products</th>
-                      <th className="p-4">Total</th>
+                      <th className="p-4">Total & Payment</th>
                       <th className="p-4">Status</th>
                       <th className="p-4 text-right">Invoice</th>
                     </tr>
@@ -873,7 +873,9 @@ export default function AdminDashboard() {
                       )
                       .map((ord) => (
                         <tr key={ord._id} className="hover:bg-slate-900/50">
-                          <td className="p-4 font-black text-cyan-300">LRX-{ord._id.slice(-6).toUpperCase()}</td>
+                          <td className="p-4 font-black text-cyan-300">
+                            {ord.invoiceNumber || `LRX-${ord._id.slice(-6).toUpperCase()}`}
+                          </td>
                           <td className="p-4">
                             <div className="font-bold">{ord.customerName}</div>
                             <div className="text-xs text-slate-400">+91 {ord.phone}</div>
@@ -884,7 +886,10 @@ export default function AdminDashboard() {
                               <div key={idx}>{item.name} × {item.quantity}</div>
                             ))}
                           </td>
-                          <td className="p-4 font-black text-emerald-400">₹{ord.totalAmount?.toLocaleString('en-IN')}</td>
+                          <td className="p-4">
+                            <div className="font-black text-emerald-400">₹{ord.totalAmount?.toLocaleString('en-IN')}</div>
+                            <div className="text-xs text-slate-400">{ord.paymentMethod || 'COD'} ({ord.paymentStatus || 'Pending'})</div>
+                          </td>
                           <td className="p-4">
                             <select
                               value={ord.status}
@@ -894,8 +899,10 @@ export default function AdminDashboard() {
                               <option value="Pending">Pending</option>
                               <option value="Processing">Processing</option>
                               <option value="Shipped">Shipped</option>
+                              <option value="Out for Delivery">Out for Delivery</option>
                               <option value="Delivered">Delivered</option>
                               <option value="Cancelled">Cancelled</option>
+                              <option value="Returned">Returned</option>
                             </select>
                           </td>
                           <td className="p-4 text-right">
@@ -914,94 +921,58 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              6. CUSTOMER MANAGEMENT
-          ============================================================== */}
+          {/* 5. CUSTOMERS & REGISTERED USERS */}
           {activeTab === 'customers' && (
             <div className="rounded-2xl bg-[#080d1a] border border-slate-800 p-6">
-              <h2 className="text-2xl font-black mb-4">Registered & Ordering Customers ({metrics.customersList.length})</h2>
+              <h2 className="text-2xl font-black mb-4">Registered Users ({registeredUsers.length})</h2>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-800 text-xs text-slate-400 uppercase">
-                      <th className="p-3">Customer Name</th>
-                      <th className="p-3">Phone</th>
-                      <th className="p-3">Address</th>
-                      <th className="p-3">Orders</th>
-                      <th className="p-3">Total Spent</th>
-                      <th className="p-3">Access</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    {metrics.customersList.map((cust, i) => {
-                      const isBlocked = blockedPhones.includes(cust.phone);
-                      return (
-                        <tr key={i}>
-                          <td className="p-3 font-bold">{cust.name}</td>
-                          <td className="p-3 text-cyan-300">+91 {cust.phone}</td>
-                          <td className="p-3 text-slate-400 max-w-xs truncate">{cust.address}</td>
-                          <td className="p-3 font-bold">{cust.totalOrders}</td>
-                          <td className="p-3 font-black text-emerald-400">₹{cust.totalSpent.toLocaleString('en-IN')}</td>
-                          <td className="p-3">
-                            <button
-                              onClick={() =>
-                                setBlockedPhones((prev) =>
-                                  isBlocked ? prev.filter((p) => p !== cust.phone) : [...prev, cust.phone]
-                                )
-                              }
-                              className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                                isBlocked ? 'bg-red-500/20 text-red-300' : 'bg-emerald-500/20 text-emerald-300'
-                              }`}
-                            >
-                              {isBlocked ? 'Blocked (Unblock)' : 'Active (Block)'}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* ==============================================================
-              7. PAYMENT & REFUND MANAGEMENT
-          ============================================================== */}
-          {activeTab === 'payments' && (
-            <div className="p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
-              <h2 className="text-2xl font-black">Payments & Refunds Ledger</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-800 text-xs text-slate-400 uppercase">
-                      <th className="p-3">Order Ref</th>
-                      <th className="p-3">Customer</th>
-                      <th className="p-3">Amount</th>
+                      <th className="p-3">Name</th>
+                      <th className="p-3">Email / Mobile</th>
+                      <th className="p-3">Points</th>
+                      <th className="p-3">Role</th>
                       <th className="p-3">Status</th>
-                      <th className="p-3">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800">
-                    {orders.map((o) => (
-                      <tr key={o._id}>
-                        <td className="p-3 font-bold text-cyan-300">LRX-{o._id.slice(-6).toUpperCase()}</td>
-                        <td className="p-3">{o.customerName}</td>
-                        <td className="p-3 font-black">₹{o.totalAmount?.toLocaleString('en-IN')}</td>
+                    {registeredUsers.map((u) => (
+                      <tr key={u._id}>
+                        <td className="p-3 font-bold">{u.name}</td>
+                        <td className="p-3 text-cyan-300">{u.email || u.mobile}</td>
+                        <td className="p-3 font-black text-amber-400">{u.rewardPoints || 0} pts</td>
                         <td className="p-3">
-                          <span className="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">
-                            {o.status === 'Cancelled' ? 'Refunded' : 'Captured'}
-                          </span>
+                          <button
+                            onClick={async () => {
+                              await fetch(`${API_BASE}/admin/users/${u._id}`, {
+                                method: 'PUT',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ isAdmin: !u.isAdmin })
+                              });
+                              loadAllData();
+                            }}
+                            className="px-2.5 py-1 rounded bg-purple-500/20 text-purple-300 text-xs font-bold cursor-pointer"
+                          >
+                            {u.isAdmin ? 'Admin' : 'Customer'}
+                          </button>
                         </td>
                         <td className="p-3">
-                          {o.status !== 'Cancelled' && (
-                            <button
-                              onClick={() => handleUpdateOrderStatus(o._id, 'Cancelled')}
-                              className="px-3 py-1 rounded-lg bg-red-500/20 text-red-300 text-xs font-bold cursor-pointer"
-                            >
-                              Issue Refund
-                            </button>
-                          )}
+                          <button
+                            onClick={async () => {
+                              await fetch(`${API_BASE}/admin/users/${u._id}`, {
+                                method: 'PUT',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ isBlocked: !u.isBlocked })
+                              });
+                              loadAllData();
+                            }}
+                            className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                              u.isBlocked ? 'bg-red-500/20 text-red-300' : 'bg-emerald-500/20 text-emerald-300'
+                            }`}
+                          >
+                            {u.isBlocked ? 'Blocked (Unblock)' : 'Active (Block)'}
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -1011,9 +982,49 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              8. INVENTORY & LOW STOCK ALERTS
-          ============================================================== */}
+          {/* 6. PAYMENT & REFUND MANAGEMENT */}
+          {activeTab === 'payments' && (
+            <div className="p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
+              <h2 className="text-2xl font-black">Payments & Refunds Ledger</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-xs text-slate-400 uppercase">
+                      <th className="p-3">Invoice</th>
+                      <th className="p-3">Customer</th>
+                      <th className="p-3">Amount & Method</th>
+                      <th className="p-3">Refund Status</th>
+                      <th className="p-3">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {orders.map((o) => (
+                      <tr key={o._id}>
+                        <td className="p-3 font-bold text-cyan-300">{o.invoiceNumber || `LRX-${o._id.slice(-6).toUpperCase()}`}</td>
+                        <td className="p-3">{o.customerName}</td>
+                        <td className="p-3 font-black">₹{o.totalAmount?.toLocaleString('en-IN')} ({o.paymentMethod || 'COD'})</td>
+                        <td className="p-3">
+                          <span className="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">
+                            {o.refundStatus || 'None'}
+                          </span>
+                        </td>
+                        <td className="p-3 space-x-2">
+                          <button
+                            onClick={() => handleUpdateRefundStatus(o._id, 'Completed')}
+                            className="px-3 py-1 rounded-lg bg-red-500/20 text-red-300 text-xs font-bold cursor-pointer"
+                          >
+                            Complete Refund
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 7. INVENTORY & LOW STOCK ALERTS */}
           {activeTab === 'inventory' && (
             <div className="p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
               <h2 className="text-2xl font-black">Inventory & Low Stock Alerts</h2>
@@ -1026,31 +1037,28 @@ export default function AdminDashboard() {
                         {p.stock === 0 ? 'OUT OF STOCK' : p.stock <= 5 ? `LOW STOCK (${p.stock} left)` : `In Stock: ${p.stock}`}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        defaultValue={p.stock}
-                        onBlur={async (e) => {
-                          await fetch(`${API_BASE}/admin/products/${p._id}`, {
-                            method: 'PUT',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ stock: Number(e.target.value) })
-                          });
-                          notify('Stock updated!');
-                          loadAllData();
-                        }}
-                        className="w-20 h-9 px-2 rounded-lg bg-[#080d1a] border border-slate-700 text-center font-bold"
-                      />
-                    </div>
+                    <input
+                      type="number"
+                      defaultValue={p.stock}
+                      onBlur={async (e) => {
+                        const val = Number(e.target.value);
+                        await fetch(`${API_BASE}/admin/products/${p._id}`, {
+                          method: 'PUT',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ stock: val, countInStock: val })
+                        });
+                        notify('Stock updated!');
+                        loadAllData();
+                      }}
+                      className="w-20 h-9 px-2 rounded-lg bg-[#080d1a] border border-slate-700 text-center font-bold"
+                    />
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          {/* ==============================================================
-              9. COUPON & DISCOUNT MANAGEMENT
-          ============================================================== */}
+          {/* 8. COUPONS & OFFERS */}
           {activeTab === 'coupons' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <form
@@ -1137,9 +1145,125 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              10. BANNER MANAGEMENT
-          ============================================================== */}
+          {/* 9. GIFT CARDS MANAGER */}
+          {activeTab === 'giftcards' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await fetch(`${API_BASE}/admin/giftcards`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(giftCardForm)
+                  });
+                  setGiftCardForm({ code: '', initialAmount: 500, recipientEmail: '', expiryDate: '' });
+                  notify('Gift Card Issued!');
+                  loadAllData();
+                }}
+                className="lg:col-span-4 p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4 h-fit"
+              >
+                <h3 className="text-xl font-black">Issue New Gift Card</h3>
+                <input
+                  type="text"
+                  placeholder="Custom Code (Leave blank for auto)"
+                  value={giftCardForm.code}
+                  onChange={(e) => setGiftCardForm({ ...giftCardForm, code: e.target.value.toUpperCase() })}
+                  className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700 font-bold"
+                />
+                <input
+                  type="number"
+                  placeholder="Card Value (₹)"
+                  value={giftCardForm.initialAmount}
+                  onChange={(e) => setGiftCardForm({ ...giftCardForm, initialAmount: Number(e.target.value) })}
+                  className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
+                  required
+                />
+                <input
+                  type="email"
+                  placeholder="Recipient Email (Optional)"
+                  value={giftCardForm.recipientEmail}
+                  onChange={(e) => setGiftCardForm({ ...giftCardForm, recipientEmail: e.target.value })}
+                  className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
+                />
+                <input
+                  type="date"
+                  value={giftCardForm.expiryDate}
+                  onChange={(e) => setGiftCardForm({ ...giftCardForm, expiryDate: e.target.value })}
+                  className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
+                  required
+                />
+                <button type="submit" className="w-full py-3 rounded-xl bg-purple-500 text-white font-black cursor-pointer">
+                  Create Gift Card
+                </button>
+              </form>
+
+              <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {giftCards.map((gc) => (
+                  <div key={gc._id} className="p-5 rounded-2xl bg-[#080d1a] border border-purple-500/40">
+                    <span className="px-3 py-1 rounded-lg bg-purple-500/20 text-purple-300 font-black text-sm">{gc.code}</span>
+                    <div className="mt-2 text-xl font-black text-white">Balance: ₹{gc.balance}</div>
+                    <div className="text-xs text-slate-400 mt-1">Expires: {new Date(gc.expiryDate).toLocaleDateString()}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 10. CUSTOMER SUPPORT TICKETS */}
+          {activeTab === 'support' && (
+            <div className="p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
+              <h2 className="text-2xl font-black">Customer Support Tickets ({supportTickets.length})</h2>
+              {supportTickets.length === 0 ? (
+                <p className="text-slate-400 text-sm">No support tickets received yet.</p>
+              ) : (
+                supportTickets.map((t) => (
+                  <div key={t._id} className="p-4 rounded-2xl bg-[#04070f] border border-slate-800 space-y-3">
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <div>
+                        <span className="px-2.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-xs font-bold mr-2">{t.category}</span>
+                        <strong className="text-white">{t.subject}</strong>
+                        <p className="text-xs text-slate-400 mt-1">From: {t.name} ({t.email} / {t.mobile})</p>
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-black h-fit">
+                        {t.status}
+                      </span>
+                    </div>
+                    <p className="text-sm text-slate-200">{t.message}</p>
+                    {t.adminReply && (
+                      <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-xs text-emerald-300">
+                        <strong>Admin Reply:</strong> {t.adminReply}
+                      </div>
+                    )}
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Write reply to customer..."
+                        value={ticketReplies[t._id] || ''}
+                        onChange={(e) => setTicketReplies({ ...ticketReplies, [t._id]: e.target.value })}
+                        className="flex-1 h-10 px-3 rounded-xl bg-[#080d1a] border border-slate-700 text-xs"
+                      />
+                      <button
+                        onClick={async () => {
+                          await fetch(`${API_BASE}/admin/support/${t._id}`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ adminReply: ticketReplies[t._id], status: 'Resolved' })
+                          });
+                          notify('Reply sent & ticket resolved!');
+                          loadAllData();
+                        }}
+                        className="px-4 py-2 rounded-xl bg-cyan-400 text-slate-950 font-black text-xs flex items-center gap-1 cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" /> Reply & Resolve
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* 11. BANNER MANAGER */}
           {activeTab === 'banners' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <form
@@ -1207,9 +1331,7 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              11. HOMEPAGE SECTION BUILDER & REORDERING
-          ============================================================== */}
+          {/* 12. HOMEPAGE SECTION BUILDER */}
           {activeTab === 'homepage' && config && (
             <div className="max-w-3xl p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
               <h2 className="text-2xl font-black">Homepage Layout & Section Order</h2>
@@ -1263,15 +1385,12 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              12. FULL WEBSITE LIVE THEME CUSTOMIZER
-          ============================================================== */}
+          {/* 13. LIVE THEME EDITOR */}
           {activeTab === 'theme' && config?.theme && (
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
               <div className="xl:col-span-5 p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
                 <h2 className="text-xl font-black">Website Theme Customizer</h2>
 
-                {/* Theme Presets */}
                 <div className="flex gap-2">
                   {[
                     { name: 'Cyber Cyan', primaryColor: '#22d3ee', secondaryColor: '#9333ea', backgroundColor: '#080d1a', textColor: '#ffffff' },
@@ -1314,33 +1433,6 @@ export default function AdminDashboard() {
                   ))}
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 mb-1">Font Family</label>
-                    <select
-                      value={config.theme.fontFamily}
-                      onChange={(e) => setConfig({ ...config, theme: { ...config.theme, fontFamily: e.target.value } })}
-                      className="w-full h-10 px-3 rounded-xl bg-[#04070f] border border-slate-700 text-xs font-bold"
-                    >
-                      <option value="Inter, sans-serif">Inter Modern</option>
-                      <option value="'Poppins', sans-serif">Poppins Geometric</option>
-                      <option value="monospace">Tech Monospace</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 mb-1">Border Radius</label>
-                    <select
-                      value={config.theme.borderRadius}
-                      onChange={(e) => setConfig({ ...config, theme: { ...config.theme, borderRadius: e.target.value } })}
-                      className="w-full h-10 px-3 rounded-xl bg-[#04070f] border border-slate-700 text-xs font-bold"
-                    >
-                      <option value="4px">Sharp (4px)</option>
-                      <option value="12px">Modern (12px)</option>
-                      <option value="24px">Pill / Soft (24px)</option>
-                    </select>
-                  </div>
-                </div>
-
                 <div className="flex gap-3 pt-2">
                   <button
                     onClick={() => handleSaveConfig({ theme: config.theme }, 'Theme Applied to Entire Website!')}
@@ -1348,35 +1440,17 @@ export default function AdminDashboard() {
                   >
                     Apply & Save Theme
                   </button>
-                  <button
-                    onClick={() =>
-                      handleSaveConfig(
-                        {
-                          theme: {
-                            mode: 'dark', primaryColor: '#22d3ee', secondaryColor: '#9333ea',
-                            backgroundColor: '#080d1a', textColor: '#ffffff', buttonColor: '#22d3ee',
-                            cardTheme: '#0d1426', fontFamily: 'Inter, sans-serif', borderRadius: '16px'
-                          }
-                        },
-                        'Reset to Default LORNEX Theme'
-                      )
-                    }
-                    className="px-4 py-3 rounded-xl bg-slate-800 text-xs font-bold cursor-pointer"
-                  >
-                    Reset
-                  </button>
                 </div>
               </div>
 
-              {/* LIVE RESPONSIVE PREVIEW */}
               <div className="xl:col-span-7 p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="font-black text-sm">Live Customer Storefront Preview</span>
                   <div className="flex gap-2">
                     {[
-                      { id: 'desktop', icon: Monitor, width: 'w-full' },
-                      { id: 'tablet', icon: Tablet, width: 'max-w-md mx-auto' },
-                      { id: 'mobile', icon: Smartphone, width: 'max-w-xs mx-auto' },
+                      { id: 'desktop', icon: Monitor },
+                      { id: 'tablet', icon: Tablet },
+                      { id: 'mobile', icon: Smartphone },
                     ].map((dev) => {
                       const DIcon = dev.icon;
                       return (
@@ -1398,49 +1472,30 @@ export default function AdminDashboard() {
                   style={{
                     backgroundColor: config.theme.backgroundColor,
                     color: config.theme.textColor,
-                    fontFamily: config.theme.fontFamily,
-                    borderRadius: config.theme.borderRadius
                   }}
-                  className={`p-6 border border-slate-700 transition-all ${
+                  className={`p-6 border border-slate-700 rounded-2xl transition-all ${
                     previewDevice === 'mobile' ? 'max-w-xs mx-auto' : previewDevice === 'tablet' ? 'max-w-md mx-auto' : 'w-full'
                   }`}
                 >
                   <div className="flex justify-between items-center pb-4 border-b border-white/10">
                     <span style={{ color: config.theme.primaryColor }} className="font-black text-lg">LORNEX</span>
                     <span
-                      style={{ backgroundColor: config.theme.buttonColor, borderRadius: config.theme.borderRadius }}
-                      className="px-3 py-1 text-xs font-black text-slate-950"
+                      style={{ backgroundColor: config.theme.buttonColor }}
+                      className="px-3 py-1 rounded-lg text-xs font-black text-slate-950"
                     >
                       Cart (2)
                     </span>
                   </div>
                   <div className="my-5">
                     <h4 className="text-xl font-black">Next-Gen Smart Watches</h4>
-                    <p className="text-xs opacity-75 mt-1">Live preview of your selected colors, fonts & radius.</p>
-                  </div>
-                  <div
-                    style={{ backgroundColor: config.theme.cardTheme, borderRadius: config.theme.borderRadius }}
-                    className="p-4 border border-white/10 flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="font-bold text-sm">LORNEX Ultra Pro Watch</div>
-                      <div style={{ color: config.theme.primaryColor }} className="font-black">₹2,499</div>
-                    </div>
-                    <button
-                      style={{ backgroundColor: config.theme.buttonColor, borderRadius: config.theme.borderRadius }}
-                      className="px-4 py-2 text-xs font-black text-slate-950"
-                    >
-                      Buy Now
-                    </button>
+                    <p className="text-xs opacity-75 mt-1">Live preview of your selected colors.</p>
                   </div>
                 </div>
               </div>
             </div>
           )}
 
-          {/* ==============================================================
-              13 & 14. SHIPPING & GST / TAX MANAGEMENT
-          ============================================================== */}
+          {/* 14 & 15. SHIPPING & GST / TAX */}
           {(activeTab === 'shipping' || activeTab === 'tax') && config && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
@@ -1468,7 +1523,7 @@ export default function AdminDashboard() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 font-bold mb-1">Serviceable Pincodes</label>
+                  <label className="block text-xs text-slate-400 font-bold mb-1">Serviceable Pincodes (comma separated)</label>
                   <textarea
                     value={config.shipping.serviceablePincodes}
                     onChange={(e) =>
@@ -1487,6 +1542,15 @@ export default function AdminDashboard() {
 
               <div className="p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4 h-fit">
                 <h3 className="text-xl font-black">GST & Tax Configuration</h3>
+                <label className="flex items-center gap-2 text-sm font-bold">
+                  <input
+                    type="checkbox"
+                    checked={config.tax.enableGst}
+                    onChange={(e) => setConfig({ ...config, tax: { ...config.tax, enableGst: e.target.checked } })}
+                    className="w-4 h-4 accent-cyan-400"
+                  />
+                  Enable GST on Checkout
+                </label>
                 <div>
                   <label className="block text-xs text-slate-400 font-bold mb-1">GST Percentage (%)</label>
                   <input
@@ -1515,9 +1579,7 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              15. REVIEWS & RATINGS
-          ============================================================== */}
+          {/* 16. REVIEWS & RATINGS */}
           {activeTab === 'reviews' && (
             <div className="p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
               <h2 className="text-2xl font-black">Customer Reviews & Ratings</h2>
@@ -1560,9 +1622,7 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              16. REPORTS & ANALYTICS (EXPORT EXCEL / PDF)
-          ============================================================== */}
+          {/* 17. REPORTS & ANALYTICS */}
           {activeTab === 'analytics' && (
             <div className="p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1612,9 +1672,7 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              17. NOTIFICATION PREFERENCES
-          ============================================================== */}
+          {/* 18. NOTIFICATIONS */}
           {activeTab === 'notifications' && config?.notifications && (
             <div className="max-w-2xl p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
               <h2 className="text-2xl font-black">Automated Store Alerts</h2>
@@ -1641,9 +1699,7 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              18. WEBSITE CONTENT MANAGEMENT (CMS PAGES)
-          ============================================================== */}
+          {/* 19. WEBSITE CONTENT MANAGEMENT (CMS) */}
           {activeTab === 'cms' && config?.cmsPages && (
             <div className="p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
               <h2 className="text-2xl font-black">Website Pages & Policies Editor</h2>
@@ -1681,9 +1737,7 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ==============================================================
-              19. ADMIN SETTINGS, PASSWORD & ACTIVITY LOGS
-          ============================================================== */}
+          {/* 20. ADMIN SETTINGS & SECURITY */}
           {activeTab === 'settings' && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <form
@@ -1731,9 +1785,7 @@ export default function AdminDashboard() {
         </main>
       </div>
 
-      {/* ====================================================================
-          MODAL: ADD / EDIT PRODUCT + MULTI-IMAGE DRAG & DROP DEVICE UPLOAD
-      ==================================================================== */}
+      {/* ADD / EDIT PRODUCT MODAL */}
       {productModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4 overflow-y-auto">
           <form
@@ -1747,12 +1799,11 @@ export default function AdminDashboard() {
               </button>
             </div>
 
-            {/* DIRECT DEVICE UPLOAD & DRAG-DROP ZONE */}
             <div className="p-5 rounded-2xl bg-[#04070f] border-2 border-dashed border-cyan-400/60 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h4 className="font-black text-cyan-300">Product Photos & Video (Direct Device Upload)</h4>
-                  <p className="text-xs text-slate-400">Select multiple photos from gallery/computer, reorder, or set main image</p>
+                  <h4 className="font-black text-cyan-300">Product Photos & Video</h4>
+                  <p className="text-xs text-slate-400">Select multiple photos from device or paste URLs</p>
                 </div>
                 <div className="flex gap-2">
                   <label className="px-4 py-2.5 rounded-xl bg-cyan-400 text-slate-950 font-black text-xs cursor-pointer flex items-center gap-1.5">
@@ -1777,7 +1828,6 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
-              {/* Optional Image URL Input */}
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -1803,7 +1853,6 @@ export default function AdminDashboard() {
                 </button>
               </div>
 
-              {/* IMAGE GALLERY PREVIEW, MAIN SELECT, REORDER & DELETE */}
               {productForm.images.length > 0 && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
                   {productForm.images.map((imgUrl, idx) => {
@@ -1855,7 +1904,6 @@ export default function AdminDashboard() {
               )}
             </div>
 
-            {/* PRODUCT DETAILS FORM */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">Product Name *</label>
@@ -1865,6 +1913,15 @@ export default function AdminDashboard() {
                   onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
                   className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
                   required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1">Brand Name</label>
+                <input
+                  type="text"
+                  value={productForm.brand}
+                  onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
+                  className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
                 />
               </div>
               <div>
@@ -1878,25 +1935,6 @@ export default function AdminDashboard() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Regular Price (₹) *</label>
-                <input
-                  type="number"
-                  value={productForm.price}
-                  onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
-                  className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Discount Offer Price (₹)</label>
-                <input
-                  type="number"
-                  value={productForm.discountPrice}
-                  onChange={(e) => setProductForm({ ...productForm, discountPrice: e.target.value })}
-                  className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
-                />
-              </div>
-              <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">Category *</label>
                 <input
                   type="text"
@@ -1907,15 +1945,29 @@ export default function AdminDashboard() {
                   required
                 />
                 <datalist id="cat-options">
+                  <option value="Smart Watches" />
+                  <option value="Audio" />
+                  <option value="Gadgets" />
+                  <option value="Accessories" />
                   {categories.map((c) => <option key={c._id} value={c.name} />)}
                 </datalist>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Subcategory</label>
+                <label className="block text-xs font-bold text-slate-300 mb-1">Regular Price / MRP (₹) *</label>
                 <input
-                  type="text"
-                  value={productForm.subcategory}
-                  onChange={(e) => setProductForm({ ...productForm, subcategory: e.target.value })}
+                  type="number"
+                  value={productForm.price}
+                  onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
+                  className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1">Selling / Offer Price (₹)</label>
+                <input
+                  type="number"
+                  value={productForm.discountPrice}
+                  onChange={(e) => setProductForm({ ...productForm, discountPrice: e.target.value })}
                   className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
                 />
               </div>
@@ -1972,37 +2024,6 @@ export default function AdminDashboard() {
               />
             </div>
 
-            {/* PRODUCT HIGHLIGHTS */}
-            <div className="flex flex-wrap gap-6 text-sm font-bold">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={productForm.isFeatured}
-                  onChange={(e) => setProductForm({ ...productForm, isFeatured: e.target.checked })}
-                  className="w-4 h-4 accent-cyan-400"
-                />
-                Featured Product
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={productForm.isBestSeller}
-                  onChange={(e) => setProductForm({ ...productForm, isBestSeller: e.target.checked })}
-                  className="w-4 h-4 accent-cyan-400"
-                />
-                Best Seller
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={productForm.isNewArrival}
-                  onChange={(e) => setProductForm({ ...productForm, isNewArrival: e.target.checked })}
-                  className="w-4 h-4 accent-cyan-400"
-                />
-                New Arrival
-              </label>
-            </div>
-
             <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
               <button
                 type="button"
@@ -2022,9 +2043,7 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* ====================================================================
-          MODAL: PRINTABLE / DOWNLOADABLE CUSTOMER INVOICE
-      ==================================================================== */}
+      {/* INVOICE PRINT MODAL */}
       {selectedOrderInvoice && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
           <div className="w-full max-w-lg rounded-3xl bg-white text-slate-950 p-8 space-y-5">
@@ -2034,7 +2053,7 @@ export default function AdminDashboard() {
                 <p className="text-xs text-slate-500">GSTIN: {config?.tax?.gstNumber || '32AABCL1234F1Z5'}</p>
               </div>
               <span className="px-3 py-1 rounded bg-slate-900 text-white text-xs font-black">
-                LRX-{selectedOrderInvoice._id.slice(-6).toUpperCase()}
+                {selectedOrderInvoice.invoiceNumber || `LRX-${selectedOrderInvoice._id.slice(-6).toUpperCase()}`}
               </span>
             </div>
 
@@ -2042,6 +2061,7 @@ export default function AdminDashboard() {
               <div><strong>Billed To:</strong> {selectedOrderInvoice.customerName}</div>
               <div><strong>Phone:</strong> +91 {selectedOrderInvoice.phone}</div>
               <div><strong>Address:</strong> {selectedOrderInvoice.address}</div>
+              <div><strong>Payment:</strong> {selectedOrderInvoice.paymentMethod || 'COD'} ({selectedOrderInvoice.paymentStatus || 'Pending'})</div>
               <div><strong>Date:</strong> {new Date(selectedOrderInvoice.createdAt).toLocaleString()}</div>
             </div>
 
@@ -2087,9 +2107,7 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* ====================================================================
-          IMAGE ZOOM LIGHTBOX MODAL
-      ==================================================================== */}
+      {/* IMAGE ZOOM MODAL */}
       {zoomImage && (
         <div
           onClick={() => setZoomImage(null)}

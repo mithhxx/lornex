@@ -2,17 +2,43 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { useGoogleLogin } from '@react-oauth/google';
 import { motion, AnimatePresence, useMotionValue, useSpring, useMotionTemplate } from 'framer-motion';
-import { Mail, Lock, X, Smartphone, ArrowRight, ArrowLeft, User, ShoppingBag, CreditCard, Sparkles, Gift, Tag, ShieldCheck } from 'lucide-react';
+import {
+  Mail,
+  Lock,
+  X,
+  Smartphone,
+  ArrowRight,
+  ArrowLeft,
+  User,
+  ShoppingBag,
+  CreditCard,
+  Sparkles,
+  Gift,
+  Tag,
+  ShieldCheck,
+  KeyRound
+} from 'lucide-react';
+
+const API_BASE = 'http://localhost:5000';
 
 const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
-  const [authMode, setAuthMode] = useState('email'); // 'email' | 'mobile'
+  const [authMode, setAuthMode] = useState('email'); // 'email' | 'mobile' | 'forgot'
   const [isLogin, setIsLogin] = useState(true);
-  const [formData, setFormData] = useState({ name: '', email: '', password: '' });
+  const [formData, setFormData] = useState({ name: '', email: '', password: '', referralCode: '' });
 
   // Mobile OTP States
   const [mobileNumber, setMobileNumber] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState('');
+  const [demoOtpHint, setDemoOtpHint] = useState('');
+
+  // Forgot Password States
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetSent, setResetSent] = useState(false);
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [demoResetHint, setDemoResetHint] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -74,11 +100,16 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
     setAuthMode('email');
     setOtpSent(false);
     setOtp('');
+    setDemoOtpHint('');
+    setResetSent(false);
+    setResetCode('');
+    setNewPassword('');
+    setDemoResetHint('');
     setErrorMsg('');
     onClose();
   };
 
-  // Custom Google Login Hook
+  // 1. Google Login connected to Backend (/api/users/google-login)
   const loginWithGoogle = useGoogleLogin({
     onSuccess: async (tokenResponse) => {
       try {
@@ -87,17 +118,19 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
         const res = await axios.get('https://www.googleapis.com/oauth2/v3/userinfo', {
           headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
         });
-        const googleUser = {
+
+        const backendRes = await axios.post(`${API_BASE}/api/users/google-login`, {
           name: res.data.name || 'Lornex User',
           email: res.data.email,
-          picture: res.data.picture,
-          provider: 'google',
-        };
-        localStorage.setItem('userInfo', JSON.stringify(googleUser));
-        onLoginSuccess(googleUser);
+          googleId: res.data.sub,
+          profilePicture: res.data.picture,
+        });
+
+        localStorage.setItem('userInfo', JSON.stringify(backendRes.data));
+        onLoginSuccess(backendRes.data);
         resetAndClose();
-      } catch {
-        setErrorMsg('Google login failed. Please try again.');
+      } catch (err) {
+        setErrorMsg(err.response?.data?.message || 'Google login failed. Please try again.');
       } finally {
         setLoading(false);
       }
@@ -116,47 +149,106 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
     loginWithGoogle();
   };
 
-  // Email & Password Submit
-  const handleEmailSubmit = (e) => {
+  // 2. Email & Password Login / Register connected to Backend
+  const handleEmailSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
-    const mockUser = {
-      name: formData.name || formData.email.split('@')[0] || 'Valued Customer',
-      email: formData.email,
-      provider: 'email',
-    };
-    localStorage.setItem('userInfo', JSON.stringify(mockUser));
-    onLoginSuccess(mockUser);
-    resetAndClose();
+    setLoading(true);
+    try {
+      const endpoint = isLogin ? '/api/users/login' : '/api/users/register';
+      const payload = isLogin
+        ? { email: formData.email, password: formData.password }
+        : {
+            name: formData.name,
+            email: formData.email,
+            password: formData.password,
+            referralCode: formData.referralCode,
+          };
+
+      const res = await axios.post(`${API_BASE}${endpoint}`, payload);
+      localStorage.setItem('userInfo', JSON.stringify(res.data));
+      onLoginSuccess(res.data);
+      resetAndClose();
+    } catch (err) {
+      setErrorMsg(err.response?.data?.message || 'Authentication failed. Check your credentials.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  // Mobile OTP Send & Verify
-  const handleMobileSubmit = (e) => {
+  // 3. Mobile OTP Send & Verify connected to Backend
+  const handleMobileSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+    setLoading(true);
 
-    if (!otpSent) {
-      if (!/^\d{10}$/.test(mobileNumber.trim())) {
-        setErrorMsg('Please enter a valid 10-digit mobile number.');
+    try {
+      if (!otpSent) {
+        if (!/^\d{10}$/.test(mobileNumber.trim())) {
+          setErrorMsg('Please enter a valid 10-digit mobile number.');
+          setLoading(false);
+          return;
+        }
+        const res = await axios.post(`${API_BASE}/api/users/send-otp`, {
+          mobile: mobileNumber.trim(),
+        });
+        setOtpSent(true);
+        if (res.data?.demoOtp) setDemoOtpHint(res.data.demoOtp);
+        setLoading(false);
         return;
       }
-      setOtpSent(true);
-      return;
-    }
 
-    if (otp.trim().length < 4) {
-      setErrorMsg('Please enter the 6-digit OTP sent to your mobile.');
-      return;
-    }
+      if (otp.trim().length < 4) {
+        setErrorMsg('Please enter the 6-digit OTP sent to your mobile.');
+        setLoading(false);
+        return;
+      }
 
-    const mobileUser = {
-      name: `+91 ${mobileNumber}`,
-      mobile: mobileNumber,
-      provider: 'mobile',
-    };
-    localStorage.setItem('userInfo', JSON.stringify(mobileUser));
-    onLoginSuccess(mobileUser);
-    resetAndClose();
+      const verifyRes = await axios.post(`${API_BASE}/api/users/verify-otp`, {
+        mobile: mobileNumber.trim(),
+        otp: otp.trim(),
+      });
+
+      localStorage.setItem('userInfo', JSON.stringify(verifyRes.data));
+      onLoginSuccess(verifyRes.data);
+      resetAndClose();
+    } catch (err) {
+      setErrorMsg(err.response?.data?.message || 'OTP verification failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // 4. Forgot / Reset Password connected to Backend
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      if (!resetSent) {
+        const res = await axios.post(`${API_BASE}/api/users/forgot-password`, {
+          email: resetEmail.trim(),
+        });
+        setResetSent(true);
+        if (res.data?.demoResetCode) setDemoResetHint(res.data.demoResetCode);
+      } else {
+        await axios.post(`${API_BASE}/api/users/reset-password`, {
+          email: resetEmail.trim(),
+          resetCode: resetCode.trim(),
+          newPassword,
+        });
+        alert('Password reset successful! Please sign in with your new password.');
+        setAuthMode('email');
+        setIsLogin(true);
+        setResetSent(false);
+        setResetCode('');
+        setNewPassword('');
+      }
+    } catch (err) {
+      setErrorMsg(err.response?.data?.message || 'Failed to process password reset');
+    } finally {
+      setLoading(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -250,7 +342,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
             <X className="w-5 h-5" />
           </motion.button>
 
-          <motion.div variants={itemVariants} className="text-center mb-7">
+          <motion.div variants={itemVariants} className="text-center mb-6">
             <div className="inline-flex items-center gap-2.5 justify-center">
               <Sparkles className="w-7 h-7 text-cyan-400 animate-spin" style={{ animationDuration: '5s' }} />
               <h2 className="text-4xl font-black tracking-widest bg-gradient-to-r from-cyan-300 via-blue-400 to-purple-400 bg-clip-text text-transparent">
@@ -258,13 +350,15 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
               </h2>
             </div>
             <p className="text-gray-200 text-base font-medium mt-2">
-              {authMode === 'mobile'
+              {authMode === 'forgot'
+                ? 'Reset your account password'
+                : authMode === 'mobile'
                 ? otpSent
                   ? `Enter OTP sent to +91 ${mobileNumber}`
                   : 'Sign in quickly using your mobile number'
                 : isLogin
                 ? 'Welcome back! Sign in to continue'
-                : 'Create an account to start shopping'}
+                : 'Create an account & earn referral rewards'}
             </p>
           </motion.div>
 
@@ -274,7 +368,74 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
             </div>
           )}
 
-          {authMode === 'mobile' ? (
+          {authMode === 'forgot' ? (
+            <form onSubmit={handleForgotSubmit} className="space-y-4">
+              <div className="relative">
+                <Mail className="absolute left-4 top-4 w-5 h-5 text-cyan-400" />
+                <input
+                  type="email"
+                  disabled={resetSent}
+                  placeholder="Registered Email Address"
+                  required
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold focus:border-cyan-400 focus:outline-none disabled:opacity-60"
+                />
+              </div>
+
+              {resetSent && (
+                <>
+                  <div className="relative">
+                    <KeyRound className="absolute left-4 top-4 w-5 h-5 text-purple-400" />
+                    <input
+                      type="text"
+                      placeholder="6-Digit Reset Code"
+                      required
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value)}
+                      className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-purple-400/60 text-white placeholder-gray-400 text-base font-bold focus:outline-none"
+                    />
+                  </div>
+                  {demoResetHint && (
+                    <p className="text-xs text-cyan-300 font-bold text-center">
+                      Demo Reset Code: {demoResetHint}
+                    </p>
+                  )}
+                  <div className="relative">
+                    <Lock className="absolute left-4 top-4 w-5 h-5 text-cyan-400" />
+                    <input
+                      type="password"
+                      placeholder="New Password"
+                      required
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold focus:border-cyan-400 focus:outline-none"
+                    />
+                  </div>
+                </>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-purple-600 font-bold text-lg text-white cursor-pointer disabled:opacity-60"
+              >
+                {loading ? 'Please wait...' : resetSent ? 'Update Password' : 'Send Reset Code'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('email');
+                  setResetSent(false);
+                  setErrorMsg('');
+                }}
+                className="w-full py-2 text-sm font-bold text-cyan-300 flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" /> Back to Sign In
+              </button>
+            </form>
+          ) : authMode === 'mobile' ? (
             <form onSubmit={handleMobileSubmit} className="space-y-5">
               <motion.div variants={itemVariants} className="relative group">
                 <div className="absolute left-4 top-3.5 flex items-center gap-1.5 text-purple-400 font-bold text-lg select-none">
@@ -303,19 +464,22 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
                   <input
                     type="text"
                     maxLength={6}
-                    placeholder="Enter 6-digit OTP (e.g. 123456)"
+                    placeholder="Enter 6-digit OTP"
                     required
                     value={otp}
                     onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
                     className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-cyan-400/60 text-white placeholder-gray-400 text-lg font-bold tracking-[0.25em] focus:border-cyan-400 focus:outline-none transition-colors"
                   />
                   <div className="flex justify-between items-center mt-2 text-xs text-gray-300 px-1">
-                    <span>Demo OTP: Any 6 digits</span>
+                    <span className="text-cyan-300 font-bold">
+                      {demoOtpHint ? `OTP: ${demoOtpHint}` : 'Enter received OTP'}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
                         setOtpSent(false);
                         setOtp('');
+                        setDemoOtpHint('');
                       }}
                       className="text-purple-300 font-bold hover:underline cursor-pointer"
                     >
@@ -330,9 +494,10 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
                 whileHover={{ scale: 1.02, boxShadow: '0 0 30px rgba(168,85,247,0.7)' }}
                 whileTap={{ scale: 0.98 }}
                 type="submit"
-                className="w-full py-4 rounded-xl bg-gradient-to-r from-purple-600 via-blue-500 to-cyan-500 font-bold text-lg text-white flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer"
+                disabled={loading}
+                className="w-full py-4 rounded-xl bg-gradient-to-r from-purple-600 via-blue-500 to-cyan-500 font-bold text-lg text-white flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-60"
               >
-                {otpSent ? 'Verify & Sign In' : 'Send OTP'} <ArrowRight className="w-5 h-5" />
+                {loading ? 'Verifying...' : otpSent ? 'Verify & Sign In' : 'Send OTP'} <ArrowRight className="w-5 h-5" />
               </motion.button>
 
               <button
@@ -349,7 +514,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
               </button>
             </form>
           ) : (
-            <form onSubmit={handleEmailSubmit} className="space-y-5">
+            <form onSubmit={handleEmailSubmit} className="space-y-4">
               {!isLogin && (
                 <motion.div variants={itemVariants} className="relative group">
                   <User className="absolute left-4 top-4 w-5 h-5 text-cyan-400 group-focus-within:text-cyan-300 transition-colors" />
@@ -359,7 +524,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
                     required
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-lg font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
+                    className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
                   />
                 </motion.div>
               )}
@@ -372,7 +537,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
                   required
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-lg font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
+                  className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
                 />
               </motion.div>
 
@@ -384,60 +549,93 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
                   required
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-lg font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
+                  className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
                 />
               </motion.div>
+
+              {!isLogin && (
+                <motion.div variants={itemVariants} className="relative group">
+                  <Gift className="absolute left-4 top-4 w-5 h-5 text-purple-400" />
+                  <input
+                    type="text"
+                    placeholder="Referral Code (Optional)"
+                    value={formData.referralCode}
+                    onChange={(e) => setFormData({ ...formData, referralCode: e.target.value.toUpperCase() })}
+                    className="w-full pl-12 pr-4 py-3 rounded-xl bg-[#050811] border border-white/20 text-white placeholder-gray-400 text-sm font-bold uppercase focus:border-purple-400 focus:outline-none"
+                  />
+                </motion.div>
+              )}
+
+              {isLogin && (
+                <div className="text-right">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('forgot');
+                      setErrorMsg('');
+                    }}
+                    className="text-xs font-bold text-cyan-300 hover:underline cursor-pointer"
+                  >
+                    Forgot Password?
+                  </button>
+                </div>
+              )}
 
               <motion.button
                 variants={itemVariants}
                 whileHover={{ scale: 1.02, boxShadow: '0 0 30px rgba(6,182,212,0.7)' }}
                 whileTap={{ scale: 0.98 }}
                 type="submit"
-                className="w-full py-4 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-500 to-purple-600 font-bold text-lg text-white flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer mt-6"
+                disabled={loading}
+                className="w-full py-4 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-500 to-purple-600 font-bold text-lg text-white flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-60"
               >
-                {isLogin ? 'Sign In' : 'Sign Up'} <ArrowRight className="w-5 h-5" />
+                {loading ? 'Please wait...' : isLogin ? 'Sign In' : 'Sign Up'} <ArrowRight className="w-5 h-5" />
               </motion.button>
             </form>
           )}
 
-          <motion.div variants={itemVariants} className="flex items-center my-6">
-            <div className="flex-grow border-t border-white/20"></div>
-            <span className="px-3 text-xs font-bold text-gray-300 uppercase tracking-wider">Or continue with</span>
-            <div className="flex-grow border-t border-white/20"></div>
-          </motion.div>
+          {authMode !== 'forgot' && (
+            <>
+              <motion.div variants={itemVariants} className="flex items-center my-5">
+                <div className="flex-grow border-t border-white/20"></div>
+                <span className="px-3 text-xs font-bold text-gray-300 uppercase tracking-wider">Or continue with</span>
+                <div className="flex-grow border-t border-white/20"></div>
+              </motion.div>
 
-          <motion.div variants={itemVariants} className="space-y-3">
-            <motion.button
-              whileHover={{ scale: 1.02, borderColor: 'rgba(6,182,212,0.6)' }}
-              whileTap={{ scale: 0.98 }}
-              type="button"
-              disabled={loading}
-              onClick={handleGoogleButtonClick}
-              className="w-full py-3.5 px-4 rounded-xl bg-[#050811] border border-white/20 flex items-center justify-center gap-3 text-base text-white font-semibold transition-all cursor-pointer disabled:opacity-60"
-            >
-              <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="Google" className="w-5 h-5" />
-              {loading ? 'Connecting to Google...' : 'Continue with Google'}
-            </motion.button>
+              <motion.div variants={itemVariants} className="space-y-3">
+                <motion.button
+                  whileHover={{ scale: 1.02, borderColor: 'rgba(6,182,212,0.6)' }}
+                  whileTap={{ scale: 0.98 }}
+                  type="button"
+                  disabled={loading}
+                  onClick={handleGoogleButtonClick}
+                  className="w-full py-3.5 px-4 rounded-xl bg-[#050811] border border-white/20 flex items-center justify-center gap-3 text-base text-white font-semibold transition-all cursor-pointer disabled:opacity-60"
+                >
+                  <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="Google" className="w-5 h-5" />
+                  {loading ? 'Connecting to Google...' : 'Continue with Google'}
+                </motion.button>
 
-            {authMode !== 'mobile' && (
-              <motion.button
-                whileHover={{ scale: 1.02, borderColor: 'rgba(168,85,247,0.6)' }}
-                whileTap={{ scale: 0.98 }}
-                type="button"
-                onClick={() => {
-                  setAuthMode('mobile');
-                  setErrorMsg('');
-                }}
-                className="w-full py-3.5 px-4 rounded-xl bg-[#050811] border border-white/20 flex items-center justify-center gap-3 text-base text-white font-semibold transition-all cursor-pointer"
-              >
-                <Smartphone className="w-5 h-5 text-purple-400" />
-                Continue with Mobile Number
-              </motion.button>
-            )}
-          </motion.div>
+                {authMode !== 'mobile' && (
+                  <motion.button
+                    whileHover={{ scale: 1.02, borderColor: 'rgba(168,85,247,0.6)' }}
+                    whileTap={{ scale: 0.98 }}
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('mobile');
+                      setErrorMsg('');
+                    }}
+                    className="w-full py-3.5 px-4 rounded-xl bg-[#050811] border border-white/20 flex items-center justify-center gap-3 text-base text-white font-semibold transition-all cursor-pointer"
+                  >
+                    <Smartphone className="w-5 h-5 text-purple-400" />
+                    Continue with Mobile Number
+                  </motion.button>
+                )}
+              </motion.div>
+            </>
+          )}
 
           {authMode === 'email' && (
-            <motion.div variants={itemVariants} className="mt-6 text-center text-base text-gray-200">
+            <motion.div variants={itemVariants} className="mt-5 text-center text-base text-gray-200">
               {isLogin ? "Don't have an account? " : 'Already have an account? '}
               <button
                 type="button"

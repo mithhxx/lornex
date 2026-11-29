@@ -1,4 +1,5 @@
 import { useState, useEffect, memo } from 'react';
+import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -15,7 +16,13 @@ import {
   Sparkles,
   Copy,
   Check,
+  Building2,
+  Wallet,
+  Gift,
+  FileText
 } from 'lucide-react';
+
+const API_BASE = 'http://localhost:5000';
 
 const PAYMENT_METHODS = [
   {
@@ -33,6 +40,20 @@ const PAYMENT_METHODS = [
     badge: 'SECURE',
   },
   {
+    id: 'netbanking',
+    title: 'Net Banking',
+    subtitle: 'SBI, HDFC, ICICI, Axis, Federal & all major Indian banks',
+    icon: Building2,
+    badge: 'BANK',
+  },
+  {
+    id: 'wallet',
+    title: 'Digital Wallets',
+    subtitle: 'Amazon Pay, Paytm Wallet, PhonePe Wallet',
+    icon: Wallet,
+    badge: 'FAST',
+  },
+  {
     id: 'cod',
     title: 'Cash on Delivery (COD)',
     subtitle: 'Pay in cash or UPI when your parcel arrives',
@@ -42,17 +63,38 @@ const PAYMENT_METHODS = [
 ];
 
 const CheckoutModal = memo(
-  ({ isOpen, onClose, cart, totalAmount, discountAmount, appliedCoupon, user, onOrderComplete }) => {
+  ({
+    isOpen,
+    onClose,
+    cart,
+    subTotal,
+    totalAmount,
+    discountAmount,
+    appliedCoupon,
+    user,
+    storeConfig,
+    onOrderComplete,
+  }) => {
     const [fullName, setFullName] = useState(user?.name || '');
-    const [phone, setPhone] = useState('');
+    const [phone, setPhone] = useState(user?.mobile || '');
     const [address, setAddress] = useState('');
     const [city, setCity] = useState('');
     const [pincode, setPincode] = useState('');
+
+    // Payment States
     const [paymentMethod, setPaymentMethod] = useState('gpay');
     const [upiId, setUpiId] = useState('');
     const [cardNumber, setCardNumber] = useState('');
     const [cardExpiry, setCardExpiry] = useState('');
     const [cardCvv, setCardCvv] = useState('');
+    const [selectedBank, setSelectedBank] = useState('SBI');
+    const [selectedWallet, setSelectedWallet] = useState('Amazon Pay');
+
+    // Gift Card State
+    const [giftCardInput, setGiftCardInput] = useState('');
+    const [giftCardDiscount, setGiftCardDiscount] = useState(0);
+    const [giftCardMsg, setGiftCardMsg] = useState('');
+
     const [formError, setFormError] = useState('');
     const [isProcessing, setIsProcessing] = useState(false);
     const [orderConfirmed, setOrderConfirmed] = useState(null);
@@ -61,14 +103,59 @@ const CheckoutModal = memo(
     useEffect(() => {
       if (isOpen) {
         if (user?.name && !fullName) setFullName(user.name);
+        if (user?.mobile && !phone) setPhone(user.mobile);
+        // Auto-fill default saved address if available
+        const defAddr = user?.addresses?.find((a) => a.isDefault) || user?.addresses?.[0];
+        if (defAddr && !address) {
+          setFullName(defAddr.fullName || user?.name || '');
+          setPhone(defAddr.phone || user?.mobile || '');
+          setAddress(defAddr.houseStreet || '');
+          setCity(defAddr.city || '');
+          setPincode(defAddr.pincode || '');
+        }
         setFormError('');
         setIsProcessing(false);
         setOrderConfirmed(null);
+        setGiftCardDiscount(0);
+        setGiftCardMsg('');
       }
     }, [isOpen, user]);
 
-    const deliveryCharge = totalAmount >= 999 || appliedCoupon?.code === 'FREESHIP' ? 0 : 79;
-    const grandTotal = totalAmount + deliveryCharge;
+    // Dynamic Shipping & GST from StoreConfig
+    const freeThreshold = storeConfig?.shipping?.freeShippingThreshold ?? 999;
+    const baseDelivery = storeConfig?.shipping?.standardCharge ?? 79;
+    const deliveryCharge =
+      totalAmount >= freeThreshold || appliedCoupon?.code === 'FREESHIP' ? 0 : baseDelivery;
+
+    const gstPercent = storeConfig?.tax?.enableGst ? storeConfig?.tax?.gstPercentage || 18 : 0;
+    const taxAmount = Math.round((totalAmount * gstPercent) / 100);
+
+    const grandTotal = Math.max(0, totalAmount + deliveryCharge + taxAmount - giftCardDiscount);
+
+    const handleSelectSavedAddress = (addr) => {
+      setFullName(addr.fullName || fullName);
+      setPhone(addr.phone || phone);
+      setAddress(addr.houseStreet || '');
+      setCity(addr.city || '');
+      setPincode(addr.pincode || '');
+    };
+
+    const handleRedeemGiftCard = async () => {
+      if (!giftCardInput.trim()) return;
+      try {
+        const res = await axios.post(`${API_BASE}/api/admin/giftcards/redeem`, {
+          code: giftCardInput.trim(),
+        });
+        if (res.data?.valid) {
+          const usable = Math.min(res.data.balance, totalAmount);
+          setGiftCardDiscount(usable);
+          setGiftCardMsg(`Gift card applied! -₹${usable}`);
+        }
+      } catch (err) {
+        setGiftCardDiscount(0);
+        setGiftCardMsg(err.response?.data?.message || 'Invalid gift card code');
+      }
+    };
 
     const handlePlaceOrder = async (e) => {
       e.preventDefault();
@@ -94,7 +181,10 @@ const CheckoutModal = memo(
         setFormError('Please enter a valid UPI ID (e.g., yourname@okicici).');
         return;
       }
-      if (paymentMethod === 'card' && (cardNumber.replace(/\s/g, '').length < 12 || !cardExpiry || cardCvv.length < 3)) {
+      if (
+        paymentMethod === 'card' &&
+        (cardNumber.replace(/\s/g, '').length < 12 || !cardExpiry || cardCvv.length < 3)
+      ) {
         setFormError('Please enter valid card details.');
         return;
       }
@@ -103,39 +193,66 @@ const CheckoutModal = memo(
 
       const fullFormattedAddress = `${address.trim()}, ${city.trim()} - ${pincode.trim()}`;
       const selectedPaymentLabel = PAYMENT_METHODS.find((m) => m.id === paymentMethod)?.title;
+      const mappedPaymentMethod =
+        paymentMethod === 'gpay'
+          ? 'UPI'
+          : paymentMethod === 'card'
+          ? 'Card'
+          : paymentMethod === 'netbanking'
+          ? 'NetBanking'
+          : paymentMethod === 'wallet'
+          ? 'Wallet'
+          : 'COD';
 
-      // ബാക്കെൻഡ് Order മോഡലിന് അനുയോജ്യമായ ഡാറ്റ തയ്യാറാക്കുന്നു
       const orderPayload = {
+        user: user?._id || undefined,
         customerName: fullName.trim(),
         phone: phone.trim(),
         address: fullFormattedAddress,
+        shippingAddress: {
+          fullName: fullName.trim(),
+          phone: phone.trim(),
+          houseStreet: address.trim(),
+          city: city.trim(),
+          pincode: pincode.trim(),
+        },
         items: cart.map((item) => ({
+          product: item._id && !item._id.startsWith('lornex-') ? item._id : undefined,
           name: item.name,
+          image: item.image || item.mainImage,
           price: item.price,
           quantity: item.qty,
+          selectedColour: item.selectedColour,
+          selectedSize: item.selectedSize,
+          selectedStorage: item.selectedStorage,
         })),
+        subtotal: subTotal || totalAmount + (discountAmount || 0),
+        discountAmount: (discountAmount || 0) + giftCardDiscount,
+        couponCode: appliedCoupon?.code || '',
+        shippingCharge: deliveryCharge,
+        taxAmount,
         totalAmount: grandTotal,
+        paymentMethod: mappedPaymentMethod,
+        paymentStatus: mappedPaymentMethod === 'COD' ? 'Pending' : 'Paid',
       };
 
       try {
-        const response = await fetch('http://localhost:5000/api/orders', {
+        const response = await fetch(`${API_BASE}/api/orders`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(orderPayload),
         });
 
         const data = await response.json();
-
         if (!response.ok) {
           throw new Error(data.message || 'Failed to place order.');
         }
 
-        // MongoDB നൽകുന്ന _id ഉപയോഗിച്ച് LORNEX Order ID ഉണ്ടാക്കുന്നു
-        const generatedOrderId = data._id
-          ? `LRX-${data._id.slice(-6).toUpperCase()}`
-          : `LRX-${Math.floor(100000 + Math.random() * 900000)}`;
+        const generatedOrderId =
+          data.invoiceNumber ||
+          (data._id
+            ? `LRX-${data._id.slice(-6).toUpperCase()}`
+            : `LRX-${Math.floor(100000 + Math.random() * 900000)}`);
 
         const receipt = {
           orderId: generatedOrderId,
@@ -152,9 +269,10 @@ const CheckoutModal = memo(
         setOrderConfirmed(receipt);
         onOrderComplete(receipt);
       } catch (error) {
-        console.error('Order Submission Error:', error);
         setIsProcessing(false);
-        setFormError(error.message || 'സെർവറുമായി ബന്ധപ്പെടാൻ സാധിച്ചില്ല. ബാക്കെൻഡ് പ്രവർത്തിക്കുന്നുണ്ടോ എന്ന് പരിശോധിക്കുക.');
+        setFormError(
+          error.message || 'സെർവറുമായി ബന്ധപ്പെടാൻ സാധിച്ചില്ല. ബാക്കെൻഡ് പ്രവർത്തിക്കുന്നുണ്ടോ എന്ന് പരിശോധിക്കുക.'
+        );
       }
     };
 
@@ -169,7 +287,6 @@ const CheckoutModal = memo(
       <AnimatePresence>
         {isOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 antialiased">
-            {/* Solid Dark Backdrop (Zero Blur) */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -179,7 +296,6 @@ const CheckoutModal = memo(
               className="fixed inset-0 bg-black/85"
             />
 
-            {/* 4K Ultra-Sharp Checkout Container */}
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 16 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -195,7 +311,7 @@ const CheckoutModal = memo(
                   </span>
                   <div>
                     <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-                      {orderConfirmed ? 'Order Confirmed' : 'Secure Express Checkout'}
+                      {orderConfirmed ? 'Order Confirmed & Invoice Generated' : 'Secure Express Checkout'}
                     </h2>
                     <p className="text-xs sm:text-sm font-semibold text-cyan-300">
                       LORNEX Protected Transaction · 1-Year Official Warranty
@@ -214,7 +330,7 @@ const CheckoutModal = memo(
               </div>
 
               {orderConfirmed ? (
-                /* ORDER RECEIPT VIEW */
+                /* ORDER RECEIPT & INVOICE VIEW */
                 <div className="p-6 sm:p-10 text-center max-w-2xl mx-auto">
                   <div className="w-20 h-20 mx-auto mb-5 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center shadow-[0_0_30px_rgba(16,185,129,0.5)]">
                     <CheckCircle2 className="w-11 h-11 stroke-[2.5]" />
@@ -234,7 +350,9 @@ const CheckoutModal = memo(
                   {/* Order Receipt Card */}
                   <div className="mt-7 p-6 rounded-2xl bg-[#04070f] border-2 border-slate-800 text-left space-y-4">
                     <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-                      <span className="text-sm font-bold text-slate-400">ORDER ID</span>
+                      <span className="text-sm font-bold text-slate-400 flex items-center gap-1.5">
+                        <FileText className="w-4 h-4 text-cyan-400" /> INVOICE / ORDER ID
+                      </span>
                       <button
                         type="button"
                         onClick={handleCopyId}
@@ -264,18 +382,27 @@ const CheckoutModal = memo(
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="mt-8 px-8 py-4 rounded-xl bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-600 hover:brightness-110 text-white font-black text-base uppercase tracking-wider cursor-pointer active:scale-95 transition-all shadow-[0_0_25px_rgba(34,211,238,0.4)]"
-                  >
-                    Continue Shopping
-                  </button>
+                  <div className="mt-8 flex flex-wrap justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="px-6 py-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-400 text-cyan-300 font-black text-base uppercase tracking-wider cursor-pointer"
+                    >
+                      Print / Save Invoice
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="px-8 py-4 rounded-xl bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-600 hover:brightness-110 text-white font-black text-base uppercase tracking-wider cursor-pointer active:scale-95 transition-all shadow-[0_0_25px_rgba(34,211,238,0.4)]"
+                    >
+                      Continue Shopping
+                    </button>
+                  </div>
                 </div>
               ) : (
                 /* ADDRESS + PAYMENT + SUMMARY FORM */
                 <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 lg:grid-cols-12">
-                  {/* Left Column: Shipping Address & Payment Method */}
+                  {/* Left Column */}
                   <div className="lg:col-span-7 p-6 sm:p-8 space-y-7 border-b lg:border-b-0 lg:border-r border-slate-800">
                     {formError && (
                       <div
@@ -288,18 +415,34 @@ const CheckoutModal = memo(
 
                     {/* Section 1: Delivery Address */}
                     <div>
-                      <div className="flex items-center gap-2.5 mb-4">
-                        <span className="w-7 h-7 rounded-lg bg-cyan-400 text-slate-950 font-black text-sm flex items-center justify-center">
-                          1
-                        </span>
-                        <h3 className="text-xl font-black text-white">Delivery Address</h3>
+                      <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-7 h-7 rounded-lg bg-cyan-400 text-slate-950 font-black text-sm flex items-center justify-center">
+                            1
+                          </span>
+                          <h3 className="text-xl font-black text-white">Delivery Address</h3>
+                        </div>
+
+                        {/* Quick Saved Addresses Selector */}
+                        {user?.addresses?.length > 0 && (
+                          <div className="flex gap-1.5">
+                            {user.addresses.map((addr, i) => (
+                              <button
+                                key={i}
+                                type="button"
+                                onClick={() => handleSelectSavedAddress(addr)}
+                                className="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 text-xs font-bold cursor-pointer"
+                              >
+                                {addr.label || `Saved #${i + 1}`}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-sm font-bold text-slate-200 mb-1.5">
-                            Full Name *
-                          </label>
+                          <label className="block text-sm font-bold text-slate-200 mb-1.5">Full Name *</label>
                           <div className="relative">
                             <User className="w-4 h-4 text-cyan-400 absolute left-3.5 top-3.5" />
                             <input
@@ -313,9 +456,7 @@ const CheckoutModal = memo(
                         </div>
 
                         <div>
-                          <label className="block text-sm font-bold text-slate-200 mb-1.5">
-                            Mobile Number *
-                          </label>
+                          <label className="block text-sm font-bold text-slate-200 mb-1.5">Mobile Number *</label>
                           <div className="relative">
                             <Phone className="w-4 h-4 text-cyan-400 absolute left-3.5 top-3.5" />
                             <input
@@ -346,9 +487,7 @@ const CheckoutModal = memo(
                         </div>
 
                         <div>
-                          <label className="block text-sm font-bold text-slate-200 mb-1.5">
-                            City / District *
-                          </label>
+                          <label className="block text-sm font-bold text-slate-200 mb-1.5">City / District *</label>
                           <input
                             type="text"
                             placeholder="e.g., Kasaragod, Kochi, Bangalore"
@@ -359,9 +498,7 @@ const CheckoutModal = memo(
                         </div>
 
                         <div>
-                          <label className="block text-sm font-bold text-slate-200 mb-1.5">
-                            PIN Code *
-                          </label>
+                          <label className="block text-sm font-bold text-slate-200 mb-1.5">PIN Code *</label>
                           <input
                             type="text"
                             maxLength={6}
@@ -409,12 +546,8 @@ const CheckoutModal = memo(
                                     <Icon className="w-5 h-5 stroke-[2.5]" />
                                   </div>
                                   <div>
-                                    <div className="text-base font-extrabold text-white">
-                                      {method.title}
-                                    </div>
-                                    <div className="text-xs sm:text-sm text-slate-300">
-                                      {method.subtitle}
-                                    </div>
+                                    <div className="text-base font-extrabold text-white">{method.title}</div>
+                                    <div className="text-xs sm:text-sm text-slate-300">{method.subtitle}</div>
                                   </div>
                                 </div>
 
@@ -423,7 +556,6 @@ const CheckoutModal = memo(
                                 </span>
                               </div>
 
-                              {/* Dynamic Payment Input */}
                               {isSelected && method.id === 'gpay' && (
                                 <div className="mt-4 pt-3 border-t border-slate-700/80" onClick={(e) => e.stopPropagation()}>
                                   <label className="block text-xs font-bold text-cyan-300 uppercase mb-1.5">
@@ -467,6 +599,36 @@ const CheckoutModal = memo(
                                   />
                                 </div>
                               )}
+
+                              {isSelected && method.id === 'netbanking' && (
+                                <div className="mt-4 pt-3 border-t border-slate-700/80" onClick={(e) => e.stopPropagation()}>
+                                  <select
+                                    value={selectedBank}
+                                    onChange={(e) => setSelectedBank(e.target.value)}
+                                    className="w-full h-11 px-4 rounded-xl bg-[#04070f] text-white border border-cyan-400/60 text-base font-semibold"
+                                  >
+                                    <option value="SBI">State Bank of India (SBI)</option>
+                                    <option value="HDFC">HDFC Bank</option>
+                                    <option value="ICICI">ICICI Bank</option>
+                                    <option value="Axis">Axis Bank</option>
+                                    <option value="Federal">Federal Bank</option>
+                                  </select>
+                                </div>
+                              )}
+
+                              {isSelected && method.id === 'wallet' && (
+                                <div className="mt-4 pt-3 border-t border-slate-700/80" onClick={(e) => e.stopPropagation()}>
+                                  <select
+                                    value={selectedWallet}
+                                    onChange={(e) => setSelectedWallet(e.target.value)}
+                                    className="w-full h-11 px-4 rounded-xl bg-[#04070f] text-white border border-cyan-400/60 text-base font-semibold"
+                                  >
+                                    <option value="Amazon Pay">Amazon Pay Wallet</option>
+                                    <option value="Paytm Wallet">Paytm Wallet</option>
+                                    <option value="PhonePe Wallet">PhonePe Wallet</option>
+                                  </select>
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -482,20 +644,22 @@ const CheckoutModal = memo(
                         <h3 className="text-xl font-black text-white">Order Summary</h3>
                       </div>
 
-                      <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
+                      <div className="space-y-3 max-h-52 overflow-y-auto pr-1">
                         {cart.map((item) => (
                           <div
-                            key={item._id}
+                            key={`${item._id}-${item.selectedColour}`}
                             className="p-3 rounded-xl bg-[#080d1a] border border-slate-800 flex items-center gap-3"
                           >
                             <img
-                              src={item.image}
+                              src={item.image || item.mainImage}
                               alt={item.name}
                               className="w-14 h-14 rounded-lg object-cover shrink-0"
                             />
                             <div className="flex-1 min-w-0">
                               <h4 className="truncate text-sm font-extrabold text-white">{item.name}</h4>
-                              <span className="text-xs font-bold text-slate-400">Qty: {item.qty}</span>
+                              <span className="text-xs font-bold text-slate-400">
+                                Qty: {item.qty} {item.selectedColour ? `• ${item.selectedColour}` : ''}
+                              </span>
                             </div>
                             <span className="text-base font-black text-cyan-300">
                               ₹{(item.price * item.qty).toLocaleString('en-IN')}
@@ -504,8 +668,36 @@ const CheckoutModal = memo(
                         ))}
                       </div>
 
+                      {/* Gift Card Redeem Box */}
+                      <div className="mt-4 pt-4 border-t border-slate-800">
+                        <div className="flex gap-2">
+                          <div className="relative flex-1">
+                            <Gift className="w-4 h-4 text-purple-400 absolute left-3 top-3" />
+                            <input
+                              type="text"
+                              placeholder="Gift Card Code"
+                              value={giftCardInput}
+                              onChange={(e) => setGiftCardInput(e.target.value.toUpperCase())}
+                              className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#080d1a] border border-slate-700 text-xs font-bold text-white uppercase focus:outline-none focus:border-purple-400"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleRedeemGiftCard}
+                            className="px-4 h-10 rounded-xl bg-purple-600/30 border border-purple-500 text-purple-300 text-xs font-black cursor-pointer"
+                          >
+                            Redeem
+                          </button>
+                        </div>
+                        {giftCardMsg && (
+                          <p className={`mt-1 text-xs font-bold ${giftCardDiscount > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                            {giftCardMsg}
+                          </p>
+                        )}
+                      </div>
+
                       {/* Price Breakdown */}
-                      <div className="mt-6 pt-5 border-t border-slate-800 space-y-3 text-base">
+                      <div className="mt-5 pt-4 border-t border-slate-800 space-y-2.5 text-base">
                         <div className="flex justify-between text-slate-300 font-semibold">
                           <span>Items Subtotal</span>
                           <span>₹{(totalAmount + discountAmount).toLocaleString('en-IN')}</span>
@@ -515,6 +707,20 @@ const CheckoutModal = memo(
                           <div className="flex justify-between text-emerald-400 font-bold">
                             <span>Coupon ({appliedCoupon?.code})</span>
                             <span>-₹{discountAmount.toLocaleString('en-IN')}</span>
+                          </div>
+                        )}
+
+                        {giftCardDiscount > 0 && (
+                          <div className="flex justify-between text-purple-400 font-bold">
+                            <span>Gift Card</span>
+                            <span>-₹{giftCardDiscount.toLocaleString('en-IN')}</span>
+                          </div>
+                        )}
+
+                        {taxAmount > 0 && (
+                          <div className="flex justify-between text-slate-300 font-semibold">
+                            <span>GST ({gstPercent}%)</span>
+                            <span>₹{taxAmount.toLocaleString('en-IN')}</span>
                           </div>
                         )}
 
@@ -534,7 +740,7 @@ const CheckoutModal = memo(
                       </div>
                     </div>
 
-                    <div className="mt-7">
+                    <div className="mt-6">
                       <button
                         type="submit"
                         disabled={isProcessing}
