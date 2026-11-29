@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+/* LORNEX 4K Ultra-Sharp Dark OLED Theme & Smooth Scrolling */
+:root {
+  color-scheme: dark;
+  --bg-obsidian: #02040a;
+  --bg-card: #080d1a;
+  --neon-cyan: #22d3ee;
+  --neon-purple: #a855f7;
+  --border-sharp: #1e293b;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-obsidian);
+  color: #ffffff;
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  overflow-x: hidden;
+  line-height: 1.6;
+}
+
+/* Crisp Text Selection */
+::selection {
+  background-color: #22d3ee;
+  color: #02040a;
+}
+
+/* Custom Sleek Neon Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #04070f;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 9999px;
+  border: 2px solid #04070f;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #22d3ee;
+}
+
+/* Sharp Image Rendering (No Blur) */
+img {
+  image-rendering: -webkit-optimize-contrast;
+  backface-visibility: hidden;
+}
+
+/* Hardware Accelerated Smooth Animations */
+.transform-gpu {
+  transform: translateZ(0);
+  will-change: transform;
+}

@@ -1,0 +1,147 @@
+@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap');
+@import "tailwindcss";
+
+:root {
+  /* Gizmos Color Tokens */
+  --color-1: #000000;
+  --color-2: #676770;
+  --color-3: #6D758D;
+  --color-4: #71788B;
+  --color-5: #EE2852;
+  --color-6: #F26300;
+  --color-7: #A6A6A6;
+  --color-8: #C7C7C7;
+  --color-9: #EAEAEA;
+  --color-10: #F3F6FB;
+  --color-11: #FFFFFF;
+
+  /* Gizmos Typography Scale */
+  --font-sans: 'Roboto', 'Heebo', 'Times New Roman', sans-serif;
+  --font-display: 'Heebo', 'Roboto', sans-serif;
+  --text-sm: 9px;
+  --text-base: 11px;
+  --text-lg: 13px;
+  --text-xl: 15px;
+  --text-2xl: 20px;
+  --text-3xl: 26px;
+
+  /* Gizmos Spacing (4px base grid) */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-7: 12px;
+  --space-9: 14px;
+  --space-11: 16px;
+  --space-15: 20px;
+  --space-18: 24px;
+  --space-21: 33px;
+  --space-23: 60px;
+
+  /* Gizmos Shapes */
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-search: 10px 0px 0px 10px;
+  --radius-search-btn: 0px 10px 10px 0px;
+  --radius-circle: 50%;
+
+  /* Gizmos Elevation */
+  --shadow-sm: rgba(0, 0, 0, 0) 0px 0px 0px 2px inset;
+  --shadow-md: rgba(199, 199, 199, 0.2) 0px 0px 7.28px 0.72px;
+  --shadow-lg: rgba(0, 0, 0, 0.1) 0px 0px 9.8px 0.2px;
+  --shadow-xl: rgba(0, 0, 0, 0.03) 0px 0px 10.28px 1.72px;
+
+  /* Gizmos Motion */
+  --transition-base: color 0.2s ease-out, background-color 0.2s ease-out, border-color 0.2s ease-out;
+  --transition-card: color 0.25s ease-out, background-color 0.25s ease-out, border-color 0.25s ease-out, box-shadow 0.25s ease-out;
+  --transition-zoom: transform 0.45s cubic-bezier(0.51, 0.56, 0.04, 0.9);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--color-10);
+  color: var(--color-2);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 18px;
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+.gizmos-focus:focus-visible {
+  outline: 2px solid var(--color-6);
+  outline-offset: 2px;
+}
+
+.gizmos-card {
+  background-color: var(--color-11);
+  border: 1px solid var(--color-9);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  transition: var(--transition-card);
+}
+
+.gizmos-card:hover {
+  box-shadow: var(--shadow-lg);
+  border-color: var(--color-8);
+}
+
+.gizmos-card-img {
+  transition: var(--transition-zoom);
+}
+
+.gizmos-card:hover .gizmos-card-img {
+  transform: scale(1.05);
+}
+
+.gizmos-btn-primary {
+  background-color: var(--color-6);
+  color: var(--color-11);
+  border: 1px solid var(--color-6);
+  border-radius: var(--radius-md);
+  transition: var(--transition-base);
+}
+
+.gizmos-btn-primary:hover:not(:disabled) {
+  background-color: var(--color-1);
+  border-color: var(--color-1);
+  color: var(--color-11);
+}
+
+.gizmos-btn-primary:disabled {
+  background-color: var(--color-9);
+  border-color: var(--color-9);
+  color: var(--color-7);
+  cursor: not-allowed;
+}
+
+.gizmos-btn-secondary {
+  background-color: var(--color-10);
+  color: var(--color-1);
+  border: 1px solid var(--color-9);
+  border-radius: var(--radius-md);
+  transition: var(--transition-base);
+}
+
+.gizmos-btn-secondary:hover:not(:disabled) {
+  background-color: var(--color-6);
+  color: var(--color-11);
+  border-color: var(--color-6);
+}
+
+.gizmos-btn-secondary:disabled {
+  background-color: var(--color-9);
+  color: var(--color-7);
+  cursor: not-allowed;
+}
+
+.sidebar-glow-pill {
+  box-shadow: 0 0 14px rgba(242, 99, 0, 0.35);
+  border: 1px solid rgba(242, 99, 0, 0.55);
+  background: linear-gradient(90deg, rgba(242, 99, 0, 0.18) 0%, rgba(0, 0, 0, 0) 100%);
+}
