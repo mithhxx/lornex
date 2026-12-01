@@ -25,8 +25,6 @@ import {
   Cable,
   ChevronRight,
   ChevronLeft,
-  Gift,
-  Crown,
   Tag,
   Copy,
   X,
@@ -44,7 +42,6 @@ import {
   MessageCircle,
   Phone,
   Bookmark,
-  FileText,
   Clock,
   RotateCcw,
   XCircle,
@@ -52,7 +49,7 @@ import {
   Info
 } from 'lucide-react';
 
-const API_BASE = 'http://localhost:5000';
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:5000';
 
 const DEFAULT_PRODUCTS = [
   {
@@ -211,8 +208,8 @@ const DealCountdown = memo(({ primaryColor }) => {
   const secs = String(secondsLeft % 60).padStart(2, '0');
 
   return (
-    <div className="flex items-center gap-3">
-      <span className="text-lg font-extrabold mr-1" style={{ color: primaryColor }}>
+    <div className="flex items-center gap-2 sm:gap-3">
+      <span className="text-sm sm:text-lg font-extrabold mr-1" style={{ color: primaryColor }}>
         Ends In:
       </span>
       {[
@@ -222,11 +219,11 @@ const DealCountdown = memo(({ primaryColor }) => {
       ].map((t) => (
         <div
           key={t.unit}
-          className="px-4 py-2.5 text-center min-w-[68px] rounded-xl bg-[#050914] border-2 shadow-lg"
+          className="px-2.5 sm:px-4 py-1.5 sm:py-2.5 text-center min-w-[52px] sm:min-w-[68px] rounded-xl bg-[#050914] border-2 shadow-lg"
           style={{ borderColor: primaryColor }}
         >
-          <div className="text-2xl font-black text-white leading-tight tabular-nums">{t.val}</div>
-          <div className="text-sm font-extrabold uppercase" style={{ color: primaryColor }}>
+          <div className="text-lg sm:text-2xl font-black text-white leading-tight tabular-nums">{t.val}</div>
+          <div className="text-[10px] sm:text-sm font-extrabold uppercase" style={{ color: primaryColor }}>
             {t.unit}
           </div>
         </div>
@@ -243,7 +240,7 @@ const ProductCard = memo(
         onClick={() => onSelectProduct(product)}
         className="group cursor-pointer rounded-2xl bg-[#080d1a]/95 border-2 border-slate-800 hover:border-cyan-400 shadow-[0_10px_25px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col transform-gpu transition-all duration-200 hover:-translate-y-1.5"
       >
-        <div className="relative h-56 overflow-hidden bg-[#04070f] border-b border-slate-800">
+        <div className="relative h-48 sm:h-56 overflow-hidden bg-[#04070f] border-b border-slate-800">
           <img
             src={resolveImageUrl(product.image || product.mainImage)}
             alt={product.name}
@@ -252,7 +249,7 @@ const ProductCard = memo(
             className="w-full h-full object-cover transform-gpu transition-transform duration-300 group-hover:scale-105"
           />
           <span
-            className="absolute top-3 left-3 px-3.5 py-1.5 rounded-lg bg-[#04070f] border text-sm font-extrabold uppercase tracking-wide"
+            className="absolute top-3 left-3 px-3 py-1 rounded-lg bg-[#04070f] border text-xs sm:text-sm font-extrabold uppercase tracking-wide"
             style={{ color: primaryColor, borderColor: primaryColor }}
           >
             {product.category}
@@ -271,24 +268,24 @@ const ProductCard = memo(
               e.stopPropagation();
               onToggleWishlist(product._id);
             }}
-            className="absolute top-3 right-3 w-10 h-10 rounded-full bg-[#04070f] border border-slate-700 hover:border-pink-400 flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
+            className="absolute top-3 right-3 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#04070f] border border-slate-700 hover:border-pink-400 flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
           >
             <Heart
-              className={`w-5 h-5 transition-colors ${
+              className={`w-4 h-4 sm:w-5 sm:h-5 transition-colors ${
                 isWished ? 'text-pink-400 fill-pink-400' : 'text-white hover:text-pink-300'
               }`}
             />
           </button>
         </div>
 
-        <div className="p-5 flex-1 flex flex-col justify-between">
+        <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-1">
                 {[1, 2, 3, 4, 5].map((s) => (
-                  <Star key={s} className="w-4 h-4 fill-cyan-400 text-cyan-400" />
+                  <Star key={s} className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-cyan-400 text-cyan-400" />
                 ))}
-                <span className="text-sm font-bold text-slate-200 ml-1">({ratingVal})</span>
+                <span className="text-xs sm:text-sm font-bold text-slate-200 ml-1">({ratingVal})</span>
               </div>
               {product.brand && (
                 <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
@@ -297,21 +294,21 @@ const ProductCard = memo(
               )}
             </div>
 
-            <h3 className="line-clamp-1 text-xl font-black text-white group-hover:text-cyan-300 transition-colors">
+            <h3 className="line-clamp-1 text-lg sm:text-xl font-black text-white group-hover:text-cyan-300 transition-colors">
               {product.name}
             </h3>
-            <p className="mt-2 line-clamp-2 text-base text-slate-200 leading-relaxed font-medium">
+            <p className="mt-1.5 sm:mt-2 line-clamp-2 text-sm sm:text-base text-slate-200 leading-relaxed font-medium">
               {product.description}
             </p>
           </div>
 
-          <div className="mt-5 pt-4 border-t border-slate-800 flex items-center justify-between gap-2">
+          <div className="mt-4 sm:mt-5 pt-3.5 sm:pt-4 border-t border-slate-800 flex items-center justify-between gap-2">
             <div>
-              <span className="text-3xl font-black tracking-tight block" style={{ color: primaryColor }}>
+              <span className="text-2xl sm:text-3xl font-black tracking-tight block" style={{ color: primaryColor }}>
                 ₹{product.price.toLocaleString('en-IN')}
               </span>
               {product.originalPrice > product.price && (
-                <span className="text-sm line-through text-slate-400 font-bold">
+                <span className="text-xs sm:text-sm line-through text-slate-400 font-bold">
                   ₹{product.originalPrice.toLocaleString('en-IN')}
                 </span>
               )}
@@ -324,7 +321,7 @@ const ProductCard = memo(
                 e.stopPropagation();
                 onAddToCart(product);
               }}
-              className={`flex items-center gap-2 px-5 py-3 rounded-xl text-base font-black cursor-pointer active:scale-95 transition-all duration-150 disabled:opacity-40 ${
+              className={`flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all duration-150 disabled:opacity-40 ${
                 isAdded
                   ? 'bg-emerald-500 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
                   : 'text-slate-950 shadow-lg'
@@ -337,11 +334,11 @@ const ProductCard = memo(
             >
               {isAdded ? (
                 <>
-                  <Check className="w-5 h-5 stroke-[3]" /> Added
+                  <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3]" /> Added
                 </>
               ) : (
                 <>
-                  <Plus className="w-5 h-5 stroke-[3]" /> Add
+                  <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3]" /> Add
                 </>
               )}
             </button>
@@ -480,7 +477,6 @@ function App() {
       const res = await axios.get(`${API_BASE}/api/orders/user/${user._id}`);
       setUserOrders(res.data || []);
     } catch {
-      // Fallback: fetch all orders matching user phone/email if guest order
       try {
         const allRes = await axios.get(`${API_BASE}/api/orders`);
         const matched = (allRes.data || []).filter(
@@ -643,7 +639,7 @@ function App() {
     [user]
   );
 
-  // Coupon Apply (Validates against Backend first, falls back to default coupons)
+  // Coupon Apply
   const handleApplyCouponCode = useCallback(
     async (codeStr) => {
       const cleanCode = codeStr.trim().toUpperCase();
@@ -801,7 +797,7 @@ function App() {
       {showAdmin ? (
         <div className="min-h-screen" style={{ backgroundColor: bgColor }}>
           <div className="bg-[#060b16] border-b border-cyan-500/30 px-4 sm:px-8 py-4 flex items-center justify-between sticky top-0 z-50">
-            <div className="flex items-center gap-3 text-white font-bold text-2xl">
+            <div className="flex items-center gap-3 text-white font-bold text-xl sm:text-2xl">
               <span
                 className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-950"
                 style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
@@ -813,7 +809,7 @@ function App() {
             <button
               type="button"
               onClick={() => setShowAdmin(false)}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border text-lg font-extrabold cursor-pointer active:scale-95 transition-all"
+              className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border text-sm sm:text-lg font-extrabold cursor-pointer active:scale-95 transition-all"
               style={{ color: primaryColor, borderColor: primaryColor }}
             >
               <ArrowLeft className="w-5 h-5" />
@@ -830,7 +826,7 @@ function App() {
             '--theme-primary': primaryColor,
             '--theme-secondary': secondaryColor,
           }}
-          className="h-screen overflow-hidden flex flex-col text-white relative antialiased selection:bg-cyan-400 selection:text-slate-950"
+          className="h-[100dvh] overflow-hidden flex flex-col text-white relative antialiased selection:bg-cyan-400 selection:text-slate-950"
         >
           {/* ANIMATED ROTATING BACKGROUND LINES & COLOR SHIFT */}
           <style>{`
@@ -864,10 +860,10 @@ function App() {
           <div className="rotating-bg-lines" aria-hidden="true" />
 
           {/* Top Utility Bar */}
-          <div className="relative z-30 shrink-0 py-2.5 px-4 bg-[#040812]/95 border-b border-slate-800 text-sm sm:text-base font-extrabold tracking-wide">
+          <div className="relative z-30 shrink-0 py-2 px-4 bg-[#040812]/95 border-b border-slate-800 text-xs sm:text-base font-extrabold tracking-wide">
             <div className="max-w-[1440px] mx-auto flex items-center justify-between" style={{ color: primaryColor }}>
-              <span className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4" />
+              <span className="flex items-center gap-1.5 sm:gap-2 truncate">
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 FREE EXPRESS SHIPPING ABOVE ₹{storeConfig?.shipping?.freeShippingThreshold || 999}
               </span>
               <div className="hidden md:flex items-center gap-5 text-slate-100 text-sm">
@@ -887,23 +883,24 @@ function App() {
 
           {/* Main Fixed Header */}
           <header className="relative z-30 shrink-0 bg-[#060b16]/95 border-b border-slate-800 shadow-[0_8px_30px_rgba(0,0,0,0.85)]">
-            <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
+            <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
               <button
                 type="button"
                 onClick={scrollToTop}
-                className="flex items-center gap-3 cursor-pointer active:scale-95 transition-transform"
+                className="flex items-center gap-2 sm:gap-3 cursor-pointer active:scale-95 transition-transform shrink-0"
               >
                 <span
-                  className="w-11 h-11 flex items-center justify-center rounded-xl text-slate-950 shadow-lg"
+                  className="w-9 h-9 sm:w-11 sm:h-11 flex items-center justify-center rounded-xl text-slate-950 shadow-lg"
                   style={{ background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})` }}
                 >
-                  <Zap className="w-7 h-7 fill-current" />
+                  <Zap className="w-5 h-5 sm:w-7 sm:h-7 fill-current" />
                 </span>
-                <span className="text-3xl sm:text-4xl font-black tracking-widest text-white">
+                <span className="text-2xl sm:text-4xl font-black tracking-widest text-white">
                   LORNEX
                 </span>
               </button>
 
+              {/* Desktop Search Bar */}
               <form
                 onSubmit={(e) => e.preventDefault()}
                 className="flex-1 max-w-xl hidden sm:flex items-center"
@@ -927,12 +924,12 @@ function App() {
                 </button>
               </form>
 
-              <div className="flex items-center gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-1.5 sm:gap-3">
                 <button
                   type="button"
                   onClick={() => setShowAdmin(true)}
                   aria-label="Open Admin Dashboard"
-                  className="flex items-center gap-2 px-3.5 py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border text-base font-black cursor-pointer active:scale-95 transition-all"
+                  className="flex items-center gap-2 p-2.5 sm:px-3.5 sm:py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all"
                   style={{ color: primaryColor, borderColor: primaryColor }}
                 >
                   <LayoutDashboard className="w-5 h-5" />
@@ -943,7 +940,7 @@ function App() {
                   type="button"
                   aria-label="Open Wishlist"
                   onClick={() => setWishlistOpen(true)}
-                  className="relative flex items-center gap-2 px-3.5 py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border border-slate-700 text-white text-base font-extrabold cursor-pointer active:scale-95 transition-all"
+                  className="relative hidden sm:flex items-center gap-2 px-3.5 py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border border-slate-700 text-white text-base font-extrabold cursor-pointer active:scale-95 transition-all"
                 >
                   <Heart
                     className={`w-5 h-5 ${
@@ -957,53 +954,75 @@ function App() {
                   type="button"
                   onClick={() => setCartOpen(true)}
                   aria-label={`Open cart with ${totalItems} items`}
-                  className="flex items-center gap-2 px-3.5 py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border border-slate-700 text-white text-base font-black cursor-pointer active:scale-95 transition-all"
+                  className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:px-3.5 sm:py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border border-slate-700 text-white text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all"
                 >
                   <ShoppingCart className="w-5 h-5" style={{ color: primaryColor }} />
-                  <span className="text-lg tabular-nums" style={{ color: primaryColor }}>
+                  <span className="text-base sm:text-lg tabular-nums" style={{ color: primaryColor }}>
                     {totalItems}
                   </span>
                 </button>
 
                 {user ? (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2">
                     <button
                       type="button"
                       onClick={() => setProfileOpen(true)}
-                      className="flex items-center gap-2 px-3.5 py-3 rounded-xl bg-[#0f1933] hover:bg-slate-800 border text-white text-base font-extrabold cursor-pointer transition-all"
+                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:px-3.5 sm:py-3 rounded-xl bg-[#0f1933] hover:bg-slate-800 border text-white text-sm sm:text-base font-extrabold cursor-pointer transition-all"
                       style={{ borderColor: primaryColor }}
                     >
-                      <User className="w-5 h-5" style={{ color: primaryColor }} />
-                      <span className="max-w-[110px] truncate">{user.name}</span>
+                      <User className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: primaryColor }} />
+                      <span className="max-w-[70px] sm:max-w-[110px] truncate">{user.name}</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleLogout}
                       title="Logout"
                       aria-label="Logout"
-                      className="flex items-center justify-center p-3 rounded-xl bg-[#0b1326] hover:bg-red-500/20 border border-slate-700 text-red-400 cursor-pointer active:scale-95 transition-colors"
+                      className="flex items-center justify-center p-2.5 sm:p-3 rounded-xl bg-[#0b1326] hover:bg-red-500/20 border border-slate-700 text-red-400 cursor-pointer active:scale-95 transition-colors"
                     >
-                      <LogOut className="w-5 h-5" />
+                      <LogOut className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setShowAuth(true)}
-                    className="flex items-center gap-2 px-4 sm:px-5 py-3 rounded-xl hover:brightness-110 text-white text-base font-black cursor-pointer active:scale-95 transition-all shadow-lg"
+                    className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl hover:brightness-110 text-white text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all shadow-lg"
                     style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
                   >
-                    <User className="w-5 h-5" />
+                    <User className="w-4 h-4 sm:w-5 sm:h-5" />
                     <span>Sign In</span>
                   </button>
                 )}
               </div>
             </div>
+
+            {/* Mobile Search Bar (Only visible on mobile) */}
+            <div className="sm:hidden px-3 pb-2.5">
+              <form onSubmit={(e) => e.preventDefault()} className="flex items-center" role="search">
+                <input
+                  type="text"
+                  aria-label="Search electronics"
+                  placeholder="Search watches, headphones, brands..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full h-10 px-3.5 rounded-l-xl bg-[#0b1224] text-white placeholder-slate-400 border border-slate-700 border-r-0 focus:border-cyan-400 focus:outline-none text-sm font-semibold"
+                />
+                <button
+                  type="submit"
+                  aria-label="Submit search"
+                  className="h-10 px-4 rounded-r-xl text-slate-950 font-black flex items-center justify-center cursor-pointer active:scale-95"
+                  style={{ background: `linear-gradient(to right, ${primaryColor}, #2563eb)` }}
+                >
+                  <Search className="w-5 h-5 stroke-[2.5]" />
+                </button>
+              </form>
+            </div>
           </header>
 
           {/* Body Wrapper */}
-          <div className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 flex gap-6 relative z-10">
-            {/* FIXED ANIMATED LEFT SIDEBAR */}
+          <div className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 flex gap-6 relative z-10">
+            {/* FIXED ANIMATED LEFT SIDEBAR (Desktop) */}
             <motion.aside
               aria-label="Category Sidebar Navigation"
               initial={false}
@@ -1150,12 +1169,12 @@ function App() {
             {/* INDEPENDENT SCROLLABLE CONTENT AREA */}
             <main
               ref={mainScrollRef}
-              className="flex-1 min-w-0 h-full overflow-y-auto pr-1 flex flex-col gap-9 scroll-smooth"
+              className="flex-1 min-w-0 h-full overflow-y-auto pr-0.5 sm:pr-1 pb-24 lg:pb-4 flex flex-col gap-7 sm:gap-9 scroll-smooth"
             >
               {/* 1. DYNAMIC UPLOADED BANNERS OR DEFAULT HERO SECTION */}
               {activeBanner ? (
                 <section
-                  className="relative overflow-hidden rounded-3xl border-2 shadow-2xl shrink-0 min-h-[340px] sm:min-h-[400px] flex items-end p-6 sm:p-10 bg-[#081024]"
+                  className="relative overflow-hidden rounded-3xl border-2 shadow-2xl shrink-0 min-h-[280px] sm:min-h-[400px] flex items-end p-5 sm:p-10 bg-[#081024]"
                   style={{ borderColor: primaryColor }}
                 >
                   <img
@@ -1166,35 +1185,35 @@ function App() {
                   <div className="absolute inset-0 bg-gradient-to-t from-[#02040a] via-[#02040a]/65 to-transparent" />
 
                   <div className="relative z-10 max-w-3xl">
-                    <h1 className="text-4xl sm:text-6xl font-black text-white leading-tight">
+                    <h1 className="text-3xl sm:text-6xl font-black text-white leading-tight">
                       {activeBanner.title || 'Next-Gen Electronics'}
                     </h1>
                     {(activeBanner.description || activeBanner.subtitle) && (
-                      <p className="mt-3 text-lg sm:text-xl text-slate-100 font-semibold">
+                      <p className="mt-2 sm:mt-3 text-base sm:text-xl text-slate-100 font-semibold">
                         {activeBanner.description || activeBanner.subtitle}
                       </p>
                     )}
                     <button
                       type="button"
                       onClick={() => handleSelectCategory('All', true)}
-                      className="mt-6 inline-flex items-center gap-3 px-8 py-4 rounded-xl text-slate-950 font-black text-lg uppercase tracking-wider cursor-pointer active:scale-95 transition-all"
+                      className="mt-5 sm:mt-6 inline-flex items-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 rounded-xl text-slate-950 font-black text-base sm:text-lg uppercase tracking-wider cursor-pointer active:scale-95 transition-all"
                       style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
                     >
                       <span>{activeBanner.buttonText || 'Shop Now'}</span>
-                      <ArrowRight className="w-6 h-6 stroke-[2.5]" />
+                      <ArrowRight className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
                     </button>
                   </div>
 
                   {banners.length > 1 && (
-                    <div className="absolute bottom-6 right-6 z-10 flex items-center gap-2.5">
+                    <div className="absolute bottom-5 right-5 z-10 flex items-center gap-2">
                       {banners.map((b, idx) => (
                         <button
                           key={b._id || idx}
                           type="button"
                           onClick={() => setActiveBannerIdx(idx)}
                           aria-label={`Banner ${idx + 1}`}
-                          className={`h-3.5 rounded-full transition-all cursor-pointer ${
-                            idx === activeBannerIdx ? 'w-10' : 'w-3.5 bg-white/40'
+                          className={`h-3 rounded-full transition-all cursor-pointer ${
+                            idx === activeBannerIdx ? 'w-8 sm:w-10' : 'w-3 bg-white/40'
                           }`}
                           style={idx === activeBannerIdx ? { backgroundColor: primaryColor } : undefined}
                         />
@@ -1207,33 +1226,33 @@ function App() {
                   initial={{ opacity: 0, y: 14 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.35, ease: 'easeOut' }}
-                  className="relative overflow-hidden p-7 sm:p-11 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center rounded-3xl bg-gradient-to-br from-[#081024]/95 via-[#0c142c]/95 to-[#140e2e]/95 border-2 shadow-2xl shrink-0 transform-gpu"
+                  className="relative overflow-hidden p-5 sm:p-11 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center rounded-3xl bg-gradient-to-br from-[#081024]/95 via-[#0c142c]/95 to-[#140e2e]/95 border-2 shadow-2xl shrink-0 transform-gpu"
                   style={{ borderColor: primaryColor }}
                 >
                   <div className="lg:col-span-7 flex flex-col items-start relative z-10">
-                    <div className="flex flex-wrap items-center gap-3 mb-4">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-3 sm:mb-4">
                       <span
-                        className="px-4 py-1.5 rounded-full bg-white/10 border text-sm sm:text-base font-black tracking-wider uppercase"
+                        className="px-3 py-1 sm:px-4 sm:py-1.5 rounded-full bg-white/10 border text-xs sm:text-base font-black tracking-wider uppercase"
                         style={{ color: primaryColor, borderColor: primaryColor }}
                       >
                         UP TO 45% OFF TECH
                       </span>
                       <span
-                        className="px-4 py-1.5 rounded-full bg-white/10 border text-sm sm:text-base font-black tracking-wider uppercase"
+                        className="px-3 py-1 sm:px-4 sm:py-1.5 rounded-full bg-white/10 border text-xs sm:text-base font-black tracking-wider uppercase"
                         style={{ color: secondaryColor, borderColor: secondaryColor }}
                       >
                         LIMITED TIME DROP
                       </span>
                     </div>
 
-                    <h1 className="text-4xl sm:text-6xl font-black tracking-tight text-white leading-[1.12]">
+                    <h1 className="text-3xl sm:text-6xl font-black tracking-tight text-white leading-[1.12]">
                       Great Tech Finds.
-                      <span className="block mt-2" style={{ color: primaryColor }}>
+                      <span className="block mt-1 sm:mt-2" style={{ color: primaryColor }}>
                         Unbeatable Prices.
                       </span>
                     </h1>
 
-                    <p className="mt-5 max-w-xl text-lg sm:text-xl text-slate-100 leading-relaxed font-semibold">
+                    <p className="mt-3 sm:mt-5 max-w-xl text-sm sm:text-xl text-slate-100 leading-relaxed font-semibold">
                       Shop smarter with flagship AMOLED smart watches, studio ANC headphones, 4K drones, and high-speed GaN accessories.
                     </p>
 
@@ -1245,65 +1264,65 @@ function App() {
                           mainScrollRef.current.scrollTo({ top: el.offsetTop - 20, behavior: 'smooth' });
                         }
                       }}
-                      className="mt-8 inline-flex items-center gap-3 px-8 py-4 rounded-xl hover:brightness-110 active:scale-95 text-slate-950 font-black text-lg uppercase tracking-wider shadow-xl cursor-pointer transform-gpu transition-all duration-150"
+                      className="mt-5 sm:mt-8 inline-flex items-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 rounded-xl hover:brightness-110 active:scale-95 text-slate-950 font-black text-sm sm:text-lg uppercase tracking-wider shadow-xl cursor-pointer transform-gpu transition-all duration-150"
                       style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
                     >
                       <span>Explore Today&apos;s Deals</span>
-                      <ArrowRight className="w-6 h-6 stroke-[2.5]" />
+                      <ArrowRight className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
                     </button>
                   </div>
 
-                  <div className="lg:col-span-5 grid grid-cols-2 gap-4 relative z-10">
+                  <div className="lg:col-span-5 grid grid-cols-2 gap-3 sm:gap-4 relative z-10">
                     <div
                       onClick={() => handleSelectProduct(DEFAULT_PRODUCTS[1])}
-                      className="p-4 rounded-2xl bg-[#060b16] border-2 shadow-xl flex flex-col justify-between cursor-pointer transform-gpu transition-transform duration-200 hover:-translate-y-1.5 hover:scale-[1.03]"
+                      className="p-3 sm:p-4 rounded-2xl bg-[#060b16] border-2 shadow-xl flex flex-col justify-between cursor-pointer transform-gpu transition-transform duration-200 hover:-translate-y-1.5 hover:scale-[1.03]"
                       style={{ borderColor: primaryColor }}
                     >
-                      <div className="flex items-center justify-between mb-2.5">
+                      <div className="flex items-center justify-between mb-2">
                         <span
-                          className="px-3 py-1 rounded-md text-slate-950 text-sm font-black"
+                          className="px-2 py-0.5 sm:px-3 sm:py-1 rounded-md text-slate-950 text-xs sm:text-sm font-black"
                           style={{ backgroundColor: primaryColor }}
                         >
                           -30%
                         </span>
-                        <span className="text-sm font-black" style={{ color: primaryColor }}>
+                        <span className="text-[10px] sm:text-sm font-black" style={{ color: primaryColor }}>
                           TOP RATED
                         </span>
                       </div>
                       <img
                         src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=600&q=90"
                         alt="SonicPulse Headphones"
-                        className="w-full h-36 object-cover rounded-xl"
+                        className="w-full h-24 sm:h-36 object-cover rounded-xl"
                       />
-                      <p className="mt-3 font-black truncate text-white text-lg">SonicPulse ANC</p>
-                      <span className="font-black text-xl" style={{ color: primaryColor }}>
+                      <p className="mt-2 sm:mt-3 font-black truncate text-white text-sm sm:text-lg">SonicPulse ANC</p>
+                      <span className="font-black text-base sm:text-xl" style={{ color: primaryColor }}>
                         ₹6,999
                       </span>
                     </div>
 
                     <div
                       onClick={() => handleSelectProduct(DEFAULT_PRODUCTS[0])}
-                      className="p-4 rounded-2xl bg-[#060b16] border-2 shadow-xl flex flex-col justify-between mt-5 cursor-pointer transform-gpu transition-transform duration-200 hover:-translate-y-1.5 hover:scale-[1.03]"
+                      className="p-3 sm:p-4 rounded-2xl bg-[#060b16] border-2 shadow-xl flex flex-col justify-between mt-3 sm:mt-5 cursor-pointer transform-gpu transition-transform duration-200 hover:-translate-y-1.5 hover:scale-[1.03]"
                       style={{ borderColor: secondaryColor }}
                     >
-                      <div className="flex items-center justify-between mb-2.5">
+                      <div className="flex items-center justify-between mb-2">
                         <span
-                          className="px-3 py-1 rounded-md text-white text-sm font-black"
+                          className="px-2 py-0.5 sm:px-3 sm:py-1 rounded-md text-white text-xs sm:text-sm font-black"
                           style={{ backgroundColor: secondaryColor }}
                         >
                           NEW
                         </span>
-                        <span className="text-sm font-black" style={{ color: secondaryColor }}>
+                        <span className="text-[10px] sm:text-sm font-black" style={{ color: secondaryColor }}>
                           AMOLED
                         </span>
                       </div>
                       <img
                         src="https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=600&q=90"
                         alt="ChronoX Pro Watch"
-                        className="w-full h-36 object-cover rounded-xl"
+                        className="w-full h-24 sm:h-36 object-cover rounded-xl"
                       />
-                      <p className="mt-3 font-black truncate text-white text-lg">ChronoX Pro Watch</p>
-                      <span className="font-black text-xl" style={{ color: secondaryColor }}>
+                      <p className="mt-2 sm:mt-3 font-black truncate text-white text-sm sm:text-lg">ChronoX Pro Watch</p>
+                      <span className="font-black text-base sm:text-xl" style={{ color: secondaryColor }}>
                         ₹4,999
                       </span>
                     </div>
@@ -1313,22 +1332,22 @@ function App() {
 
               {/* 2. SHOP BY CATEGORY */}
               <section aria-labelledby="category-heading" className="shrink-0">
-                <div className="flex items-center justify-between mb-5">
-                  <h2 id="category-heading" className="text-3xl sm:text-4xl font-black text-white tracking-tight">
+                <div className="flex items-center justify-between mb-4 sm:mb-5">
+                  <h2 id="category-heading" className="text-2xl sm:text-4xl font-black text-white tracking-tight">
                     Shop By <span style={{ color: primaryColor }}>Category</span>
                   </h2>
                   <button
                     type="button"
                     onClick={() => handleSelectCategory('All', false)}
-                    className="cursor-pointer flex items-center gap-2 text-lg font-black transition-colors"
+                    className="cursor-pointer flex items-center gap-1.5 text-sm sm:text-lg font-black transition-colors"
                     style={{ color: primaryColor }}
                   >
                     <span>View All</span>
-                    <ArrowRight className="w-5 h-5" />
+                    <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5" />
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4">
                   {CATEGORY_VISUALS.map((cat) => {
                     const isSelected = selectedCategory === cat.name;
                     return (
@@ -1336,14 +1355,14 @@ function App() {
                         key={cat.name}
                         type="button"
                         onClick={() => handleSelectCategory(cat.name, true)}
-                        className={`group p-4 text-left cursor-pointer flex flex-col rounded-2xl transform-gpu transition-all duration-150 hover:-translate-y-1 active:scale-95 ${
+                        className={`group p-3 sm:p-4 text-left cursor-pointer flex flex-col rounded-2xl transform-gpu transition-all duration-150 hover:-translate-y-1 active:scale-95 ${
                           isSelected
                             ? 'bg-[#0e1933] border-2 shadow-xl'
                             : 'bg-[#080d1a]/95 border-2 border-slate-800 hover:border-cyan-400/60'
                         }`}
                         style={isSelected ? { borderColor: primaryColor } : undefined}
                       >
-                        <div className="h-32 w-full overflow-hidden mb-3.5 rounded-xl bg-slate-900">
+                        <div className="h-24 sm:h-32 w-full overflow-hidden mb-2.5 sm:mb-3.5 rounded-xl bg-slate-900">
                           <img
                             src={cat.image}
                             alt={cat.label}
@@ -1352,12 +1371,12 @@ function App() {
                           />
                         </div>
                         <span
-                          className="text-xl font-black"
+                          className="text-base sm:text-xl font-black"
                           style={{ color: isSelected ? primaryColor : '#ffffff' }}
                         >
                           {cat.label}
                         </span>
-                        <span className="text-base font-bold text-slate-200 mt-1">{cat.subtitle}</span>
+                        <span className="text-xs sm:text-base font-bold text-slate-200 mt-0.5 sm:mt-1">{cat.subtitle}</span>
                       </button>
                     );
                   })}
@@ -1368,27 +1387,27 @@ function App() {
               {dailyDeals.length > 0 && (
                 <section
                   id="daily-deals"
-                  className="p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-[#070d1f]/95 via-[#0c142d]/95 to-[#130d29]/95 border-2 shadow-xl shrink-0"
+                  className="p-4 sm:p-8 rounded-3xl bg-gradient-to-r from-[#070d1f]/95 via-[#0c142d]/95 to-[#130d29]/95 border-2 shadow-xl shrink-0"
                   style={{ borderColor: secondaryColor }}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-                    <div className="flex items-center gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-4 mb-5 sm:mb-6">
+                    <div className="flex items-center gap-3 sm:gap-4">
                       <span
-                        className="w-14 h-14 flex items-center justify-center rounded-xl text-slate-950 shadow-lg"
+                        className="w-11 h-11 sm:w-14 sm:h-14 flex items-center justify-center rounded-xl text-slate-950 shadow-lg shrink-0"
                         style={{ background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})` }}
                       >
-                        <Zap className="w-7 h-7 fill-current" />
+                        <Zap className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />
                       </span>
                       <div>
-                        <h2 className="text-3xl sm:text-4xl font-black text-white">Daily Flash Deals</h2>
-                        <p className="text-lg font-semibold text-slate-200">Fresh electronics drops every 24 hours</p>
+                        <h2 className="text-2xl sm:text-4xl font-black text-white">Daily Flash Deals</h2>
+                        <p className="text-sm sm:text-lg font-semibold text-slate-200">Fresh electronics drops every 24 hours</p>
                       </div>
                     </div>
 
                     <DealCountdown primaryColor={primaryColor} />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
                     {dailyDeals.map((deal) => {
                       const oldPrice = deal.originalPrice || Math.round(deal.price * 1.35);
                       const isAdded = addedId === deal._id;
@@ -1399,7 +1418,7 @@ function App() {
                           className="group cursor-pointer p-4 rounded-2xl bg-[#080d1a] border-2 border-slate-800 hover:border-cyan-400 flex flex-col justify-between shadow-lg transform-gpu transition-all duration-200 hover:-translate-y-1.5"
                         >
                           <div>
-                            <div className="relative h-48 overflow-hidden mb-3.5 rounded-xl bg-slate-900">
+                            <div className="relative h-44 sm:h-48 overflow-hidden mb-3.5 rounded-xl bg-slate-900">
                               <img
                                 src={resolveImageUrl(deal.image || deal.mainImage)}
                                 alt={deal.name}
@@ -1407,27 +1426,27 @@ function App() {
                                 className="w-full h-full object-cover transform-gpu transition-transform duration-300 group-hover:scale-105"
                               />
                               <span
-                                className="absolute top-2.5 left-2.5 px-3.5 py-1 rounded-md text-slate-950 text-sm font-black shadow"
+                                className="absolute top-2.5 left-2.5 px-3 py-1 rounded-md text-slate-950 text-xs sm:text-sm font-black shadow"
                                 style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
                               >
                                 -26% OFF
                               </span>
                             </div>
 
-                            <h3 className="line-clamp-1 text-xl font-black text-white">{deal.name}</h3>
+                            <h3 className="line-clamp-1 text-lg sm:text-xl font-black text-white">{deal.name}</h3>
 
                             <div className="flex items-center gap-1.5 mt-2">
                               {[1, 2, 3, 4, 5].map((s) => (
-                                <Star key={s} className="w-5 h-5 fill-cyan-400 text-cyan-400" />
+                                <Star key={s} className="w-4 h-4 sm:w-5 sm:h-5 fill-cyan-400 text-cyan-400" />
                               ))}
-                              <span className="text-base font-bold text-slate-200 ml-1">(4.9)</span>
+                              <span className="text-sm sm:text-base font-bold text-slate-200 ml-1">(4.9)</span>
                             </div>
 
                             <div className="flex items-baseline gap-3 mt-3">
-                              <span className="text-3xl font-black" style={{ color: primaryColor }}>
+                              <span className="text-2xl sm:text-3xl font-black" style={{ color: primaryColor }}>
                                 ₹{deal.price.toLocaleString('en-IN')}
                               </span>
-                              <span className="line-through text-lg font-bold text-slate-400">
+                              <span className="line-through text-base sm:text-lg font-bold text-slate-400">
                                 ₹{oldPrice.toLocaleString('en-IN')}
                               </span>
                             </div>
@@ -1439,7 +1458,7 @@ function App() {
                               e.stopPropagation();
                               handleAddToCart(deal);
                             }}
-                            className={`w-full mt-4 py-3.5 rounded-xl flex items-center justify-center gap-2 text-base font-black cursor-pointer active:scale-95 transition-all duration-150 ${
+                            className={`w-full mt-4 py-3 sm:py-3.5 rounded-xl flex items-center justify-center gap-2 text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all duration-150 ${
                               isAdded ? 'bg-emerald-500 text-slate-950' : 'text-slate-950'
                             }`}
                             style={
@@ -1469,21 +1488,20 @@ function App() {
               <section ref={catalogRef} id="catalog" className="shrink-0">
                 <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-slate-800">
                   <div>
-                    <h2 className="text-3xl sm:text-4xl font-black text-white">
+                    <h2 className="text-2xl sm:text-4xl font-black text-white">
                       Popular <span style={{ color: primaryColor }}>Electronics</span>
                     </h2>
-                    <p className="text-lg font-semibold text-slate-200 mt-1">
+                    <p className="text-sm sm:text-lg font-semibold text-slate-200 mt-1">
                       Showing <strong className="font-black" style={{ color: primaryColor }}>{filteredProducts.length}</strong> verified items
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    {/* Sort Dropdown */}
+                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
                     <select
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value)}
                       aria-label="Sort products"
-                      className="px-4 py-2.5 rounded-xl bg-[#080d1a] border border-slate-700 text-white font-bold text-base focus:outline-none focus:border-cyan-400 cursor-pointer"
+                      className="px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#080d1a] border border-slate-700 text-white font-bold text-sm sm:text-base focus:outline-none focus:border-cyan-400 cursor-pointer"
                     >
                       <option value="newest">Sort: Newest First</option>
                       <option value="popularity">Sort: Popularity</option>
@@ -1491,24 +1509,22 @@ function App() {
                       <option value="price_desc">Price: High to Low</option>
                     </select>
 
-                    {/* Toggle Filter Bar */}
                     <button
                       type="button"
                       onClick={() => setShowFilters((prev) => !prev)}
-                      className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#080d1a] hover:bg-slate-800 border text-base font-black cursor-pointer"
+                      className="flex items-center gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#080d1a] hover:bg-slate-800 border text-sm sm:text-base font-black cursor-pointer"
                       style={{ color: primaryColor, borderColor: primaryColor }}
                     >
-                      <SlidersHorizontal className="w-5 h-5" />
+                      <SlidersHorizontal className="w-4 h-4 sm:w-5 sm:h-5" />
                       <span>Filters</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Expandable Filter Panel (Brand & Max Price) */}
                 {showFilters && (
-                  <div className="mb-6 p-5 rounded-2xl bg-[#080d1a] border border-slate-700 grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-[#080d1a] border border-slate-700 grid grid-cols-1 sm:grid-cols-2 gap-6">
                     <div>
-                      <label className="block text-sm font-black uppercase text-slate-300 mb-2">
+                      <label className="block text-xs sm:text-sm font-black uppercase text-slate-300 mb-2">
                         Filter by Brand
                       </label>
                       <div className="flex flex-wrap gap-2">
@@ -1517,7 +1533,7 @@ function App() {
                             key={b}
                             type="button"
                             onClick={() => setSelectedBrand(b)}
-                            className={`px-3.5 py-1.5 rounded-lg text-sm font-black cursor-pointer ${
+                            className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-black cursor-pointer ${
                               selectedBrand === b
                                 ? 'text-slate-950'
                                 : 'bg-slate-900 text-slate-200 border border-slate-700'
@@ -1531,7 +1547,7 @@ function App() {
                     </div>
 
                     <div>
-                      <div className="flex justify-between text-sm font-black uppercase text-slate-300 mb-2">
+                      <div className="flex justify-between text-xs sm:text-sm font-black uppercase text-slate-300 mb-2">
                         <span>Max Price</span>
                         <span style={{ color: primaryColor }}>₹{maxPriceFilter.toLocaleString('en-IN')}</span>
                       </div>
@@ -1549,7 +1565,7 @@ function App() {
                 )}
 
                 {/* Category Tabs */}
-                <div className="flex items-center gap-2.5 overflow-x-auto mb-6" role="tablist">
+                <div className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto pb-2 mb-5" role="tablist">
                   {CATEGORY_VISUALS.map((cat) => {
                     const isActive = selectedCategory === cat.name;
                     return (
@@ -1558,7 +1574,7 @@ function App() {
                         role="tab"
                         aria-selected={isActive}
                         onClick={() => handleSelectCategory(cat.name, false)}
-                        className={`px-5 py-2.5 rounded-xl text-base cursor-pointer whitespace-nowrap active:scale-95 transition-all duration-150 ${
+                        className={`px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-sm sm:text-base cursor-pointer whitespace-nowrap active:scale-95 transition-all duration-150 ${
                           isActive
                             ? 'text-slate-950 font-black shadow-lg'
                             : 'bg-[#080d1a] text-slate-100 hover:bg-slate-800 border border-slate-700 font-bold'
@@ -1589,15 +1605,15 @@ function App() {
                     ))}
                   </div>
                 ) : filteredProducts.length === 0 ? (
-                  <div className="p-12 rounded-3xl bg-[#080d1a] border border-slate-800 text-center flex flex-col items-center justify-center min-h-[280px]">
-                    <PackageOpen className="w-16 h-16 mb-3" style={{ color: primaryColor }} />
-                    <p className="text-2xl font-black text-white">No matching electronics found</p>
-                    <p className="mt-2 text-lg text-slate-200">
+                  <div className="p-10 sm:p-12 rounded-3xl bg-[#080d1a] border border-slate-800 text-center flex flex-col items-center justify-center min-h-[260px]">
+                    <PackageOpen className="w-14 h-14 sm:w-16 sm:h-16 mb-3" style={{ color: primaryColor }} />
+                    <p className="text-xl sm:text-2xl font-black text-white">No matching electronics found</p>
+                    <p className="mt-2 text-sm sm:text-lg text-slate-200">
                       Try clearing your search filter or resetting price/brand filters.
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 min-h-[320px]">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 min-h-[320px]">
                     {filteredProducts.map((product) => (
                       <ProductCard
                         key={product._id}
@@ -1617,11 +1633,11 @@ function App() {
               {/* 5. RECENTLY VIEWED PRODUCTS */}
               {recentlyViewedProducts.length > 0 && (
                 <section className="shrink-0">
-                  <div className="flex items-center gap-3 mb-5">
-                    <Clock className="w-7 h-7" style={{ color: secondaryColor }} />
+                  <div className="flex items-center gap-3 mb-4 sm:mb-5">
+                    <Clock className="w-6 h-6 sm:w-7 sm:h-7" style={{ color: secondaryColor }} />
                     <h2 className="text-2xl sm:text-3xl font-black text-white">Recently Viewed</h2>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
                     {recentlyViewedProducts.map((product) => (
                       <ProductCard
                         key={`recent-${product._id}`}
@@ -1639,45 +1655,45 @@ function App() {
               )}
 
               {/* 6. GRAB YOUR COUPONS SECTION */}
-              <section className="p-6 sm:p-8 rounded-3xl bg-[#080d1a]/95 border-2 border-slate-800 shadow-xl shrink-0">
-                <div className="flex items-center gap-3 mb-6">
-                  <Tag className="w-7 h-7" style={{ color: primaryColor }} />
-                  <h2 className="text-3xl font-black text-white">Grab Your Coupons</h2>
+              <section className="p-5 sm:p-8 rounded-3xl bg-[#080d1a]/95 border-2 border-slate-800 shadow-xl shrink-0">
+                <div className="flex items-center gap-3 mb-5 sm:mb-6">
+                  <Tag className="w-6 h-6 sm:w-7 sm:h-7" style={{ color: primaryColor }} />
+                  <h2 className="text-2xl sm:text-3xl font-black text-white">Grab Your Coupons</h2>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
                   {DEFAULT_COUPONS.map((c) => {
                     const isCopied = copiedCode === c.code;
                     return (
                       <div
                         key={c.code}
-                        className="p-5 rounded-2xl bg-[#04070f] border-2 border-dashed flex items-center justify-between gap-3 transform-gpu transition-transform duration-150 hover:-translate-y-1"
+                        className="p-4 sm:p-5 rounded-2xl bg-[#04070f] border-2 border-dashed flex items-center justify-between gap-3 transform-gpu transition-transform duration-150 hover:-translate-y-1"
                         style={{ borderColor: primaryColor }}
                       >
                         <div>
                           <span
-                            className="px-3.5 py-1 rounded-md bg-white/10 text-base font-black inline-block mb-2"
+                            className="px-3 py-1 rounded-md bg-white/10 text-sm sm:text-base font-black inline-block mb-1.5 sm:mb-2"
                             style={{ color: primaryColor }}
                           >
                             {c.code}
                           </span>
-                          <div className="text-2xl font-black text-white">{c.title}</div>
-                          <div className="text-base font-bold text-slate-200 mt-0.5">{c.desc}</div>
+                          <div className="text-xl sm:text-2xl font-black text-white">{c.title}</div>
+                          <div className="text-sm sm:text-base font-bold text-slate-200 mt-0.5">{c.desc}</div>
                         </div>
 
                         <button
                           type="button"
                           onClick={() => handleCopyCoupon(c)}
-                          className="px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border text-base font-black flex items-center gap-2 cursor-pointer shrink-0 active:scale-95 transition-all"
+                          className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer shrink-0 active:scale-95 transition-all"
                           style={{ color: primaryColor, borderColor: primaryColor }}
                         >
                           {isCopied ? (
                             <>
-                              <Check className="w-5 h-5 text-emerald-400" /> Applied
+                              <Check className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" /> Applied
                             </>
                           ) : (
                             <>
-                              <Copy className="w-5 h-5" /> Apply
+                              <Copy className="w-4 h-4 sm:w-5 sm:h-5" /> Apply
                             </>
                           )}
                         </button>
@@ -1688,20 +1704,20 @@ function App() {
               </section>
 
               {/* 7. FOOTER WITH CMS POLICY LINKS & SUPPORT */}
-              <footer className="mt-2 py-8 px-6 rounded-3xl bg-[#050914]/95 border border-slate-800 text-slate-200 shrink-0">
+              <footer className="mt-2 py-6 sm:py-8 px-5 sm:px-6 rounded-3xl bg-[#050914]/95 border border-slate-800 text-slate-200 shrink-0">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pb-6 border-b border-slate-800">
                   <div>
-                    <span className="text-3xl font-black tracking-wider block" style={{ color: primaryColor }}>
+                    <span className="text-2xl sm:text-3xl font-black tracking-wider block" style={{ color: primaryColor }}>
                       LORNEX.
                     </span>
-                    <p className="mt-2 text-base text-slate-300 font-medium">
+                    <p className="mt-2 text-sm sm:text-base text-slate-300 font-medium">
                       Flagship Electronics, Smart Watches & Next-Gen Tech Accessories with 1-Year Official Warranty.
                     </p>
                   </div>
 
                   <div>
-                    <h4 className="text-lg font-black text-white mb-3">Policies & Info</h4>
-                    <div className="flex flex-wrap gap-3 text-sm font-bold">
+                    <h4 className="text-base sm:text-lg font-black text-white mb-3">Policies & Info</h4>
+                    <div className="flex flex-wrap gap-2.5 sm:gap-3 text-xs sm:text-sm font-bold">
                       {[
                         { label: 'About Us', key: 'aboutUs' },
                         { label: 'Privacy Policy', key: 'privacyPolicy' },
@@ -1729,26 +1745,26 @@ function App() {
                   </div>
 
                   <div>
-                    <h4 className="text-lg font-black text-white mb-3">Customer Support</h4>
-                    <div className="flex flex-wrap gap-3">
+                    <h4 className="text-base sm:text-lg font-black text-white mb-3">Customer Support</h4>
+                    <div className="flex flex-wrap gap-2.5 sm:gap-3">
                       <a
                         href={`https://wa.me/${whatsappNumber.replace(/[^0-9]/g, '')}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500 text-emerald-300 font-bold text-sm"
+                        className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500 text-emerald-300 font-bold text-xs sm:text-sm"
                       >
                         <MessageCircle className="w-4 h-4" /> WhatsApp Support
                       </a>
                       <a
                         href={`tel:${callNumber}`}
-                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-600/20 border border-cyan-500 text-cyan-300 font-bold text-sm"
+                        className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-cyan-600/20 border border-cyan-500 text-cyan-300 font-bold text-xs sm:text-sm"
                       >
                         <Phone className="w-4 h-4" /> Call Support
                       </a>
                       <button
                         type="button"
                         onClick={() => setSupportOpen(true)}
-                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600/20 border border-purple-500 text-purple-300 font-bold text-sm cursor-pointer"
+                        className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-purple-600/20 border border-purple-500 text-purple-300 font-bold text-xs sm:text-sm cursor-pointer"
                       >
                         <HelpCircle className="w-4 h-4" /> Raise Ticket
                       </button>
@@ -1756,14 +1772,14 @@ function App() {
                   </div>
                 </div>
 
-                <div className="pt-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-base font-extrabold">
+                <div className="pt-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-base font-extrabold">
                   <span className="text-slate-400">© {new Date().getFullYear()} LORNEX Technologies. All rights reserved.</span>
-                  <div className="flex items-center gap-6">
-                    <span className="flex items-center gap-2 text-white">
-                      <ShieldCheck className="w-5 h-5" style={{ color: primaryColor }} /> Secure Checkout
+                  <div className="flex items-center gap-4 sm:gap-6">
+                    <span className="flex items-center gap-1.5 text-white">
+                      <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: primaryColor }} /> Secure Checkout
                     </span>
-                    <span className="flex items-center gap-2 text-white">
-                      <Truck className="w-5 h-5" style={{ color: secondaryColor }} /> Express Delivery
+                    <span className="flex items-center gap-1.5 text-white">
+                      <Truck className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: secondaryColor }} /> Express Delivery
                     </span>
                   </div>
                 </div>
@@ -1771,7 +1787,59 @@ function App() {
             </main>
           </div>
 
-          {/* SLIDE-OVER SHOPPING CART DRAWER (With Save for Later & Coupon Input) */}
+          {/* MOBILE BOTTOM NAVIGATION BAR */}
+          <nav
+            aria-label="Mobile Navigation"
+            className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#060b16]/95 backdrop-blur-md border-t border-slate-800 px-2 py-2 flex items-center justify-around shadow-[0_-8px_25px_rgba(0,0,0,0.8)]"
+          >
+            <button
+              type="button"
+              onClick={scrollToTop}
+              className="flex flex-col items-center gap-1 px-3 py-1 text-xs font-bold text-slate-200 active:scale-90 transition-transform"
+              style={{ color: selectedCategory === 'All' ? primaryColor : undefined }}
+            >
+              <Home className="w-5 h-5" />
+              <span>Home</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectCategory('All', true)}
+              className="flex flex-col items-center gap-1 px-3 py-1 text-xs font-bold text-slate-200 active:scale-90 transition-transform"
+            >
+              <Cpu className="w-5 h-5" />
+              <span>Catalog</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWishlistOpen(true)}
+              className="relative flex flex-col items-center gap-1 px-3 py-1 text-xs font-bold text-slate-200 active:scale-90 transition-transform"
+            >
+              <Heart className={`w-5 h-5 ${wishlist.length > 0 ? 'text-pink-400 fill-pink-400' : ''}`} />
+              <span>Wishlist</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="relative flex flex-col items-center gap-1 px-3 py-1 text-xs font-bold text-slate-200 active:scale-90 transition-transform"
+            >
+              <ShoppingCart className="w-5 h-5" style={{ color: primaryColor }} />
+              <span>Cart ({totalItems})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (user ? setProfileOpen(true) : setShowAuth(true))}
+              className="flex flex-col items-center gap-1 px-3 py-1 text-xs font-bold text-slate-200 active:scale-90 transition-transform"
+            >
+              <User className="w-5 h-5" />
+              <span>{user ? 'Account' : 'Sign In'}</span>
+            </button>
+          </nav>
+
+          {/* SLIDE-OVER SHOPPING CART DRAWER */}
           <AnimatePresence>
             {cartOpen && (
               <>
@@ -1871,7 +1939,6 @@ function App() {
                       ))
                     )}
 
-                    {/* Saved For Later Section */}
                     {savedForLater.length > 0 && (
                       <div className="mt-4 pt-4 border-t border-slate-800">
                         <h3 className="text-base font-black text-slate-300 mb-3">
@@ -1905,7 +1972,6 @@ function App() {
 
                   {cart.length > 0 && (
                     <div className="p-5 border-t border-slate-800 bg-[#04070f]">
-                      {/* Apply Coupon Code Box */}
                       <div className="flex gap-2 mb-3">
                         <input
                           type="text"
@@ -2046,8 +2112,7 @@ function App() {
                   </button>
                 </div>
 
-                {/* Profile Tabs */}
-                <div className="flex border-b border-slate-800 bg-[#060b16] px-5 gap-4">
+                <div className="flex border-b border-slate-800 bg-[#060b16] px-5 gap-4 overflow-x-auto">
                   {[
                     { id: 'orders', label: 'My Orders & Tracking', icon: Package },
                     { id: 'addresses', label: 'Delivery Addresses', icon: MapPin },
@@ -2059,7 +2124,7 @@ function App() {
                         key={tab.id}
                         type="button"
                         onClick={() => setProfileTab(tab.id)}
-                        className={`flex items-center gap-2 py-3.5 px-3 border-b-2 font-black text-base cursor-pointer ${
+                        className={`flex items-center gap-2 py-3.5 px-3 border-b-2 font-black text-sm sm:text-base whitespace-nowrap cursor-pointer ${
                           profileTab === tab.id ? 'text-white' : 'border-transparent text-slate-400'
                         }`}
                         style={profileTab === tab.id ? { borderColor: primaryColor, color: primaryColor } : undefined}
@@ -2071,7 +2136,7 @@ function App() {
                   })}
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-6">
+                <div className="flex-1 overflow-y-auto p-5 sm:p-6">
                   {profileTab === 'orders' && (
                     <div className="flex flex-col gap-4">
                       {userOrders.length === 0 ? (
@@ -2105,7 +2170,6 @@ function App() {
                               ))}
                             </div>
 
-                            {/* Live Tracking Steps */}
                             <div className="mt-2 pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
                               <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
                                 <CheckCircle2 className="w-4 h-4" />

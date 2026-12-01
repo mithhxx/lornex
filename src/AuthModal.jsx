@@ -19,7 +19,7 @@ import {
   KeyRound
 } from 'lucide-react';
 
-const API_BASE = 'http://localhost:5000';
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:5000';
 
 const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
   const [authMode, setAuthMode] = useState('email'); // 'email' | 'mobile' | 'forgot'
@@ -61,27 +61,27 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
   };
 
   const containerVariants = {
-    hidden: { opacity: 0, scale: 0.9, y: 30 },
+    hidden: { opacity: 0, scale: 0.92, y: 24 },
     visible: {
       opacity: 1,
       scale: 1,
       y: 0,
       transition: {
         type: 'spring',
-        stiffness: 140,
-        damping: 16,
-        staggerChildren: 0.07,
+        stiffness: 160,
+        damping: 18,
+        staggerChildren: 0.06,
       },
     },
-    exit: { opacity: 0, scale: 0.92, y: 20, transition: { duration: 0.2 } },
+    exit: { opacity: 0, scale: 0.94, y: 16, transition: { duration: 0.18 } },
   };
 
   const itemVariants = {
-    hidden: { opacity: 0, y: 15 },
+    hidden: { opacity: 0, y: 12 },
     visible: {
       opacity: 1,
       y: 0,
-      transition: { duration: 0.3, ease: 'easeOut' },
+      transition: { duration: 0.25, ease: 'easeOut' },
     },
   };
 
@@ -130,7 +130,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
         onLoginSuccess(backendRes.data);
         resetAndClose();
       } catch (err) {
-        setErrorMsg(err.response?.data?.message || 'Google login failed. Please try again.');
+        setErrorMsg(err.response?.data?.message || 'Google login failed. Check backend connection.');
       } finally {
         setLoading(false);
       }
@@ -143,13 +143,13 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
   const handleGoogleButtonClick = () => {
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
     if (!clientId || clientId.includes('lornexfallback')) {
-      setErrorMsg('Google Client ID is missing in frontend/.env (VITE_GOOGLE_CLIENT_ID).');
+      setErrorMsg('Google Client ID is missing in Netlify Environment Variables (VITE_GOOGLE_CLIENT_ID).');
       return;
     }
     loginWithGoogle();
   };
 
-  // 2. Email & Password Login / Register connected to Backend
+  // 2. Email & Password Login / Register
   const handleEmailSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -176,7 +176,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
     }
   };
 
-  // 3. Mobile OTP Send & Verify connected to Backend
+  // 3. Mobile OTP Send & Verify
   const handleMobileSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -213,13 +213,13 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
       onLoginSuccess(verifyRes.data);
       resetAndClose();
     } catch (err) {
-      setErrorMsg(err.response?.data?.message || 'OTP verification failed');
+      setErrorMsg(err.response?.data?.message || 'OTP verification failed. Ensure backend is live.');
     } finally {
       setLoading(false);
     }
   };
 
-  // 4. Forgot / Reset Password connected to Backend
+  // 4. Forgot / Reset Password
   const handleForgotSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -258,7 +258,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
       <div
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-hidden"
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
       >
         <motion.div
           initial={{ opacity: 0 }}
@@ -270,7 +270,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
 
         <motion.div
           style={{ background: backgroundSpotlight }}
-          className="fixed inset-0 pointer-events-none z-0"
+          className="hidden md:block fixed inset-0 pointer-events-none z-0"
         />
 
         <motion.div
@@ -280,7 +280,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
             rotate: [0, 180, 360],
           }}
           transition={{ duration: 12, repeat: Infinity, ease: 'linear' }}
-          className="fixed w-[650px] h-[650px] bg-gradient-to-tr from-cyan-500/25 via-blue-600/20 to-purple-600/30 rounded-full blur-[130px] pointer-events-none"
+          className="hidden sm:block fixed w-[650px] h-[650px] bg-gradient-to-tr from-cyan-500/25 via-blue-600/20 to-purple-600/30 rounded-full blur-[130px] pointer-events-none"
         />
 
         <motion.div
@@ -320,7 +320,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
           initial="hidden"
           animate="visible"
           exit="exit"
-          className="relative z-20 w-full max-w-md p-8 rounded-3xl bg-[#0b1120] border border-cyan-400/40 shadow-[0_0_70px_rgba(6,182,212,0.35)] text-white overflow-hidden"
+          className="relative z-20 w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-8 rounded-3xl bg-[#0b1120] border border-cyan-400/40 shadow-[0_0_70px_rgba(6,182,212,0.35)] text-white transform-gpu"
         >
           <motion.div
             animate={{ x: ['-100%', '200%'] }}
@@ -336,20 +336,22 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
           <motion.button
             whileHover={{ rotate: 90, scale: 1.15 }}
             whileTap={{ scale: 0.9 }}
+            type="button"
+            aria-label="Close modal"
             onClick={resetAndClose}
-            className="absolute top-5 right-5 p-2 rounded-full bg-white/10 hover:bg-white/20 text-gray-200 hover:text-white transition-colors cursor-pointer"
+            className="absolute top-4 right-4 sm:top-5 sm:right-5 p-2 rounded-full bg-white/10 hover:bg-white/20 text-gray-200 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </motion.button>
 
-          <motion.div variants={itemVariants} className="text-center mb-6">
-            <div className="inline-flex items-center gap-2.5 justify-center">
-              <Sparkles className="w-7 h-7 text-cyan-400 animate-spin" style={{ animationDuration: '5s' }} />
-              <h2 className="text-4xl font-black tracking-widest bg-gradient-to-r from-cyan-300 via-blue-400 to-purple-400 bg-clip-text text-transparent">
+          <motion.div variants={itemVariants} className="text-center mb-5 sm:mb-6">
+            <div className="inline-flex items-center gap-2 justify-center">
+              <Sparkles className="w-6 h-6 sm:w-7 sm:h-7 text-cyan-400 animate-spin" style={{ animationDuration: '5s' }} />
+              <h2 className="text-3xl sm:text-4xl font-black tracking-widest bg-gradient-to-r from-cyan-300 via-blue-400 to-purple-400 bg-clip-text text-transparent">
                 LORNEX
               </h2>
             </div>
-            <p className="text-gray-200 text-base font-medium mt-2">
+            <p className="text-gray-200 text-sm sm:text-base font-medium mt-1.5 sm:mt-2">
               {authMode === 'forgot'
                 ? 'Reset your account password'
                 : authMode === 'mobile'
@@ -363,7 +365,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
           </motion.div>
 
           {errorMsg && (
-            <div className="mb-4 px-4 py-2.5 rounded-xl bg-red-500/15 border border-red-400/50 text-red-300 text-sm font-semibold text-center">
+            <div className="mb-4 px-4 py-2.5 rounded-xl bg-red-500/15 border border-red-400/50 text-red-300 text-xs sm:text-sm font-semibold text-center">
               {errorMsg}
             </div>
           )}
@@ -371,29 +373,31 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
           {authMode === 'forgot' ? (
             <form onSubmit={handleForgotSubmit} className="space-y-4">
               <div className="relative">
-                <Mail className="absolute left-4 top-4 w-5 h-5 text-cyan-400" />
+                <Mail className="absolute left-4 top-3.5 sm:top-4 w-5 h-5 text-cyan-400" />
                 <input
                   type="email"
+                  autoComplete="email"
                   disabled={resetSent}
                   placeholder="Registered Email Address"
                   required
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
-                  className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold focus:border-cyan-400 focus:outline-none disabled:opacity-60"
+                  className="w-full pl-12 pr-4 py-3 sm:py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold focus:border-cyan-400 focus:outline-none disabled:opacity-60"
                 />
               </div>
 
               {resetSent && (
                 <>
                   <div className="relative">
-                    <KeyRound className="absolute left-4 top-4 w-5 h-5 text-purple-400" />
+                    <KeyRound className="absolute left-4 top-3.5 sm:top-4 w-5 h-5 text-purple-400" />
                     <input
                       type="text"
+                      inputMode="numeric"
                       placeholder="6-Digit Reset Code"
                       required
                       value={resetCode}
                       onChange={(e) => setResetCode(e.target.value)}
-                      className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-purple-400/60 text-white placeholder-gray-400 text-base font-bold focus:outline-none"
+                      className="w-full pl-12 pr-4 py-3 sm:py-3.5 rounded-xl bg-[#050811] border-2 border-purple-400/60 text-white placeholder-gray-400 text-base font-bold focus:outline-none"
                     />
                   </div>
                   {demoResetHint && (
@@ -402,14 +406,15 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
                     </p>
                   )}
                   <div className="relative">
-                    <Lock className="absolute left-4 top-4 w-5 h-5 text-cyan-400" />
+                    <Lock className="absolute left-4 top-3.5 sm:top-4 w-5 h-5 text-cyan-400" />
                     <input
                       type="password"
+                      autoComplete="new-password"
                       placeholder="New Password"
                       required
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold focus:border-cyan-400 focus:outline-none"
+                      className="w-full pl-12 pr-4 py-3 sm:py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold focus:border-cyan-400 focus:outline-none"
                     />
                   </div>
                 </>
@@ -418,7 +423,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-purple-600 font-bold text-lg text-white cursor-pointer disabled:opacity-60"
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-purple-600 font-bold text-base sm:text-lg text-white cursor-pointer active:scale-95 transition-transform disabled:opacity-60"
               >
                 {loading ? 'Please wait...' : resetSent ? 'Update Password' : 'Send Reset Code'}
               </button>
@@ -436,21 +441,23 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
               </button>
             </form>
           ) : authMode === 'mobile' ? (
-            <form onSubmit={handleMobileSubmit} className="space-y-5">
+            <form onSubmit={handleMobileSubmit} className="space-y-4 sm:space-y-5">
               <motion.div variants={itemVariants} className="relative group">
-                <div className="absolute left-4 top-3.5 flex items-center gap-1.5 text-purple-400 font-bold text-lg select-none">
+                <div className="absolute left-4 top-3 sm:top-3.5 flex items-center gap-1.5 text-purple-400 font-bold text-base sm:text-lg select-none">
                   <Smartphone className="w-5 h-5" />
                   <span>+91</span>
                 </div>
                 <input
                   type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel"
                   maxLength={10}
                   disabled={otpSent}
-                  placeholder="Enter 10-digit Mobile Number"
+                  placeholder="10-digit Mobile Number"
                   required
                   value={mobileNumber}
                   onChange={(e) => setMobileNumber(e.target.value.replace(/\D/g, ''))}
-                  className="w-full pl-24 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-lg font-semibold tracking-wider focus:border-purple-400 focus:outline-none transition-colors disabled:opacity-60"
+                  className="w-full pl-24 pr-4 py-3 sm:py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base sm:text-lg font-semibold tracking-wider focus:border-purple-400 focus:outline-none transition-colors disabled:opacity-60"
                 />
               </motion.div>
 
@@ -460,15 +467,17 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
                   animate={{ opacity: 1, y: 0 }}
                   className="relative group"
                 >
-                  <ShieldCheck className="absolute left-4 top-4 w-5 h-5 text-cyan-400" />
+                  <ShieldCheck className="absolute left-4 top-3.5 sm:top-4 w-5 h-5 text-cyan-400" />
                   <input
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     maxLength={6}
                     placeholder="Enter 6-digit OTP"
                     required
                     value={otp}
                     onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                    className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-cyan-400/60 text-white placeholder-gray-400 text-lg font-bold tracking-[0.25em] focus:border-cyan-400 focus:outline-none transition-colors"
+                    className="w-full pl-12 pr-4 py-3 sm:py-3.5 rounded-xl bg-[#050811] border-2 border-cyan-400/60 text-white placeholder-gray-400 text-base sm:text-lg font-bold tracking-[0.25em] focus:border-cyan-400 focus:outline-none transition-colors"
                   />
                   <div className="flex justify-between items-center mt-2 text-xs text-gray-300 px-1">
                     <span className="text-cyan-300 font-bold">
@@ -491,11 +500,11 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
 
               <motion.button
                 variants={itemVariants}
-                whileHover={{ scale: 1.02, boxShadow: '0 0 30px rgba(168,85,247,0.7)' }}
-                whileTap={{ scale: 0.98 }}
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.96 }}
                 type="submit"
                 disabled={loading}
-                className="w-full py-4 rounded-xl bg-gradient-to-r from-purple-600 via-blue-500 to-cyan-500 font-bold text-lg text-white flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-60"
+                className="w-full py-3.5 sm:py-4 rounded-xl bg-gradient-to-r from-purple-600 via-blue-500 to-cyan-500 font-bold text-base sm:text-lg text-white flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-60"
               >
                 {loading ? 'Verifying...' : otpSent ? 'Verify & Sign In' : 'Send OTP'} <ArrowRight className="w-5 h-5" />
               </motion.button>
@@ -508,54 +517,57 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
                   setOtp('');
                   setErrorMsg('');
                 }}
-                className="w-full py-2.5 text-sm font-bold text-cyan-300 hover:text-cyan-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full py-2 text-sm font-bold text-cyan-300 hover:text-cyan-200 flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" /> Back to Email & Password
               </button>
             </form>
           ) : (
-            <form onSubmit={handleEmailSubmit} className="space-y-4">
+            <form onSubmit={handleEmailSubmit} className="space-y-3.5 sm:space-y-4">
               {!isLogin && (
                 <motion.div variants={itemVariants} className="relative group">
-                  <User className="absolute left-4 top-4 w-5 h-5 text-cyan-400 group-focus-within:text-cyan-300 transition-colors" />
+                  <User className="absolute left-4 top-3.5 sm:top-4 w-5 h-5 text-cyan-400 group-focus-within:text-cyan-300 transition-colors" />
                   <input
                     type="text"
+                    autoComplete="name"
                     placeholder="Full Name"
                     required
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
+                    className="w-full pl-12 pr-4 py-3 sm:py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
                   />
                 </motion.div>
               )}
 
               <motion.div variants={itemVariants} className="relative group">
-                <Mail className="absolute left-4 top-4 w-5 h-5 text-cyan-400 group-focus-within:text-cyan-300 transition-colors" />
+                <Mail className="absolute left-4 top-3.5 sm:top-4 w-5 h-5 text-cyan-400 group-focus-within:text-cyan-300 transition-colors" />
                 <input
                   type="email"
+                  autoComplete="email"
                   placeholder="Email Address"
                   required
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
+                  className="w-full pl-12 pr-4 py-3 sm:py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
                 />
               </motion.div>
 
               <motion.div variants={itemVariants} className="relative group">
-                <Lock className="absolute left-4 top-4 w-5 h-5 text-cyan-400 group-focus-within:text-cyan-300 transition-colors" />
+                <Lock className="absolute left-4 top-3.5 sm:top-4 w-5 h-5 text-cyan-400 group-focus-within:text-cyan-300 transition-colors" />
                 <input
                   type="password"
+                  autoComplete={isLogin ? 'current-password' : 'new-password'}
                   placeholder="Password"
                   required
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
+                  className="w-full pl-12 pr-4 py-3 sm:py-3.5 rounded-xl bg-[#050811] border-2 border-white/20 text-white placeholder-gray-400 text-base font-semibold tracking-wide focus:border-cyan-400 focus:outline-none transition-colors"
                 />
               </motion.div>
 
               {!isLogin && (
                 <motion.div variants={itemVariants} className="relative group">
-                  <Gift className="absolute left-4 top-4 w-5 h-5 text-purple-400" />
+                  <Gift className="absolute left-4 top-3.5 w-5 h-5 text-purple-400" />
                   <input
                     type="text"
                     placeholder="Referral Code (Optional)"
@@ -583,11 +595,11 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
 
               <motion.button
                 variants={itemVariants}
-                whileHover={{ scale: 1.02, boxShadow: '0 0 30px rgba(6,182,212,0.7)' }}
-                whileTap={{ scale: 0.98 }}
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.96 }}
                 type="submit"
                 disabled={loading}
-                className="w-full py-4 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-500 to-purple-600 font-bold text-lg text-white flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-60"
+                className="w-full py-3.5 sm:py-4 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-500 to-purple-600 font-bold text-base sm:text-lg text-white flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-60"
               >
                 {loading ? 'Please wait...' : isLogin ? 'Sign In' : 'Sign Up'} <ArrowRight className="w-5 h-5" />
               </motion.button>
@@ -596,20 +608,20 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
 
           {authMode !== 'forgot' && (
             <>
-              <motion.div variants={itemVariants} className="flex items-center my-5">
+              <motion.div variants={itemVariants} className="flex items-center my-4 sm:my-5">
                 <div className="flex-grow border-t border-white/20"></div>
                 <span className="px-3 text-xs font-bold text-gray-300 uppercase tracking-wider">Or continue with</span>
                 <div className="flex-grow border-t border-white/20"></div>
               </motion.div>
 
-              <motion.div variants={itemVariants} className="space-y-3">
+              <motion.div variants={itemVariants} className="space-y-2.5 sm:space-y-3">
                 <motion.button
                   whileHover={{ scale: 1.02, borderColor: 'rgba(6,182,212,0.6)' }}
-                  whileTap={{ scale: 0.98 }}
+                  whileTap={{ scale: 0.96 }}
                   type="button"
                   disabled={loading}
                   onClick={handleGoogleButtonClick}
-                  className="w-full py-3.5 px-4 rounded-xl bg-[#050811] border border-white/20 flex items-center justify-center gap-3 text-base text-white font-semibold transition-all cursor-pointer disabled:opacity-60"
+                  className="w-full py-3 sm:py-3.5 px-4 rounded-xl bg-[#050811] border border-white/20 flex items-center justify-center gap-3 text-sm sm:text-base text-white font-semibold transition-all cursor-pointer disabled:opacity-60"
                 >
                   <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="Google" className="w-5 h-5" />
                   {loading ? 'Connecting to Google...' : 'Continue with Google'}
@@ -618,13 +630,13 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
                 {authMode !== 'mobile' && (
                   <motion.button
                     whileHover={{ scale: 1.02, borderColor: 'rgba(168,85,247,0.6)' }}
-                    whileTap={{ scale: 0.98 }}
+                    whileTap={{ scale: 0.96 }}
                     type="button"
                     onClick={() => {
                       setAuthMode('mobile');
                       setErrorMsg('');
                     }}
-                    className="w-full py-3.5 px-4 rounded-xl bg-[#050811] border border-white/20 flex items-center justify-center gap-3 text-base text-white font-semibold transition-all cursor-pointer"
+                    className="w-full py-3 sm:py-3.5 px-4 rounded-xl bg-[#050811] border border-white/20 flex items-center justify-center gap-3 text-sm sm:text-base text-white font-semibold transition-all cursor-pointer"
                   >
                     <Smartphone className="w-5 h-5 text-purple-400" />
                     Continue with Mobile Number
@@ -635,7 +647,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
           )}
 
           {authMode === 'email' && (
-            <motion.div variants={itemVariants} className="mt-5 text-center text-base text-gray-200">
+            <motion.div variants={itemVariants} className="mt-4 sm:mt-5 text-center text-sm sm:text-base text-gray-200">
               {isLogin ? "Don't have an account? " : 'Already have an account? '}
               <button
                 type="button"
