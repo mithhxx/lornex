@@ -59,18 +59,62 @@
   --transition-zoom: transform 0.45s cubic-bezier(0.51, 0.56, 0.04, 0.9);
 }
 
-html {
-  scroll-behavior: smooth;
-}
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
 
-body {
-  background-color: var(--color-10);
-  color: var(--color-2);
-  font-family: var(--font-sans);
-  font-size: var(--text-base);
-  line-height: 18px;
-  margin: 0;
-  -webkit-font-smoothing: antialiased;
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: clip;
+    overscroll-behavior-y: contain;
+  }
+
+  body,
+  #root {
+    background-color: var(--color-10);
+    color: var(--color-2);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 18px;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    max-width: 100vw;
+    min-height: 100dvh;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-overflow-scrolling: touch;
+    touch-action: manipulation;
+  }
+
+  img,
+  picture,
+  video,
+  canvas,
+  svg {
+    display: block;
+    max-width: 100%;
+  }
+
+  /* മൊബൈലിൽ ഇൻപുട്ട് ബോക്സുകളിൽ ക്ലിക്ക് ചെയ്യുമ്പോൾ ഓട്ടോ-സൂം ആകുന്നത് തടയാൻ */
+  @media (max-width: 768px) {
+    body {
+      font-size: 13px;
+      line-height: 20px;
+    }
+
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
 }
 
 .gizmos-focus:focus-visible {
@@ -86,17 +130,19 @@ body {
   transition: var(--transition-card);
 }
 
-.gizmos-card:hover {
-  box-shadow: var(--shadow-lg);
-  border-color: var(--color-8);
+@media (hover: hover) {
+  .gizmos-card:hover {
+    box-shadow: var(--shadow-lg);
+    border-color: var(--color-8);
+  }
+
+  .gizmos-card:hover .gizmos-card-img {
+    transform: scale(1.05);
+  }
 }
 
 .gizmos-card-img {
   transition: var(--transition-zoom);
-}
-
-.gizmos-card:hover .gizmos-card-img {
-  transform: scale(1.05);
 }
 
 .gizmos-btn-primary {
@@ -144,4 +190,14 @@ body {
   box-shadow: 0 0 14px rgba(242, 99, 0, 0.35);
   border: 1px solid rgba(242, 99, 0, 0.55);
   background: linear-gradient(90deg, rgba(242, 99, 0, 0.18) 0%, rgba(0, 0, 0, 0) 100%);
+}
+
+/* മൊബൈലിൽ സ്ക്രോൾബാർ ഹൈഡ് ചെയ്ത് ക്ലീൻ ലുക്ക് നൽകാൻ */
+@media (max-width: 768px) {
+  ::-webkit-scrollbar {
+    display: none;
+  }
+  * {
+    scrollbar-width: none;
+  }
 }
