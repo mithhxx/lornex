@@ -58,8 +58,8 @@ router.get('/dashboard-stats', async (req, res) => {
 
 // --- 1. DIRECT DEVICE FILE / MULTI-IMAGE / VIDEO UPLOAD ---
 router.post('/upload', upload.array('files', 10), (req, res) => {
-  const urls = req.files.map((f) => `http://localhost:5000/uploads/${f.filename}`);
-  res.json({ urls });
+  const urls = req.files.map((f) => `https://lorn-m6c2.onrender.com/uploads/${f.filename}`);
+res.json({ urls });
 });
 
 // --- 2. PRODUCTS (CRUD + Bulk + Stock) ---
