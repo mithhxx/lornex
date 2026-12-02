@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const Product = require('../models/Product');
+const Product = require('../models/product');
 
 // 1. എല്ലാ പ്രൊഡക്റ്റുകളും കാണാൻ, സെർച്ച്, ഫിൽട്ടർ & സോർട്ടിംഗ് (GET /api/products)
 router.get('/', async (req, res) => {
