@@ -32,6 +32,7 @@ import {
   ShieldCheck,
   Truck,
   ArrowRight,
+  ArrowUp,
   Sparkles,
   LayoutDashboard,
   ArrowLeft,
@@ -207,8 +208,8 @@ const DealCountdown = memo(({ primaryColor }) => {
   const secs = String(secondsLeft % 60).padStart(2, '0');
 
   return (
-    <div className="flex items-center gap-2 sm:gap-3">
-      <span className="text-sm sm:text-lg font-extrabold mr-1" style={{ color: primaryColor }}>
+    <div className="flex items-center gap-1.5 sm:gap-3">
+      <span className="text-xs sm:text-lg font-extrabold mr-1" style={{ color: primaryColor }}>
         Ends In:
       </span>
       {[
@@ -218,11 +219,11 @@ const DealCountdown = memo(({ primaryColor }) => {
       ].map((t) => (
         <div
           key={t.unit}
-          className="px-2.5 sm:px-4 py-1.5 sm:py-2.5 text-center min-w-[52px] sm:min-w-[68px] rounded-xl bg-[#050914] border-2 shadow-lg"
+          className="px-2 sm:px-4 py-1 sm:py-2.5 text-center min-w-[44px] sm:min-w-[68px] rounded-xl bg-[#050914] border-2 shadow-lg"
           style={{ borderColor: primaryColor }}
         >
-          <div className="text-lg sm:text-2xl font-black text-white leading-tight tabular-nums">{t.val}</div>
-          <div className="text-[10px] sm:text-sm font-extrabold uppercase" style={{ color: primaryColor }}>
+          <div className="text-sm sm:text-2xl font-black text-white leading-tight tabular-nums">{t.val}</div>
+          <div className="text-[9px] sm:text-sm font-extrabold uppercase" style={{ color: primaryColor }}>
             {t.unit}
           </div>
         </div>
@@ -234,12 +235,20 @@ const DealCountdown = memo(({ primaryColor }) => {
 const ProductCard = memo(
   ({ product, isAdded, isWished, onAddToCart, onToggleWishlist, onSelectProduct, primaryColor }) => {
     const ratingVal = product.rating ? Number(product.rating).toFixed(1) : '4.8';
+    const discountPct =
+      product.originalPrice > product.price
+        ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
+        : 0;
+
     return (
-      <article
+      <motion.article
+        whileHover={{ y: -4 }}
+        whileTap={{ scale: 0.98 }}
+        transition={{ type: 'spring', stiffness: 350, damping: 24 }}
         onClick={() => onSelectProduct(product)}
-        className="group cursor-pointer rounded-2xl bg-[#080d1a]/95 border-2 border-slate-800 hover:border-cyan-400 shadow-[0_10px_25px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col transform-gpu transition-all duration-200 hover:-translate-y-1.5"
+        className="group cursor-pointer rounded-2xl bg-[#080d1a]/95 border-2 border-slate-800 hover:border-cyan-400 shadow-[0_10px_25px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col transform-gpu"
       >
-        <div className="relative h-48 sm:h-56 overflow-hidden bg-[#04070f] border-b border-slate-800">
+        <div className="relative h-36 sm:h-56 overflow-hidden bg-[#04070f] border-b border-slate-800">
           <img
             src={resolveImageUrl(product.image || product.mainImage)}
             alt={product.name}
@@ -248,14 +257,20 @@ const ProductCard = memo(
             className="w-full h-full object-cover transform-gpu transition-transform duration-300 group-hover:scale-105"
           />
           <span
-            className="absolute top-3 left-3 px-3 py-1 rounded-lg bg-[#04070f] border text-xs sm:text-sm font-extrabold uppercase tracking-wide"
+            className="absolute top-2 left-2 sm:top-3 sm:left-3 px-2 py-0.5 sm:px-3 sm:py-1 rounded-md sm:rounded-lg bg-[#04070f]/90 border text-[10px] sm:text-xs font-extrabold uppercase tracking-wide"
             style={{ color: primaryColor, borderColor: primaryColor }}
           >
             {product.category}
           </span>
 
+          {discountPct > 0 && (
+            <span className="absolute bottom-2 left-2 sm:bottom-3 sm:left-3 px-2 py-0.5 rounded-md bg-emerald-500 text-slate-950 text-[10px] sm:text-xs font-black uppercase shadow">
+              {discountPct}% OFF
+            </span>
+          )}
+
           {product.countInStock === 0 && (
-            <span className="absolute bottom-3 left-3 px-3 py-1 rounded-md bg-red-600/90 text-white text-xs font-black uppercase">
+            <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-red-600/90 text-white text-[10px] font-black uppercase">
               Out of Stock
             </span>
           )}
@@ -267,7 +282,7 @@ const ProductCard = memo(
               e.stopPropagation();
               onToggleWishlist(product._id);
             }}
-            className="absolute top-3 right-3 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#04070f] border border-slate-700 hover:border-pink-400 flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
+            className="absolute top-2 right-2 sm:top-3 sm:right-3 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#04070f]/90 border border-slate-700 hover:border-pink-400 flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
           >
             <Heart
               className={`w-4 h-4 sm:w-5 sm:h-5 transition-colors ${
@@ -277,37 +292,35 @@ const ProductCard = memo(
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+        <div className="p-2.5 sm:p-5 flex-1 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-1">
-                {[1, 2, 3, 4, 5].map((s) => (
-                  <Star key={s} className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-cyan-400 text-cyan-400" />
-                ))}
-                <span className="text-xs sm:text-sm font-bold text-slate-200 ml-1">({ratingVal})</span>
+            <div className="flex items-center justify-between mb-1 sm:mb-2">
+              <div className="flex items-center gap-0.5 sm:gap-1">
+                <Star className="w-3 h-3 sm:w-4 sm:h-4 fill-cyan-400 text-cyan-400" />
+                <span className="text-[11px] sm:text-sm font-bold text-slate-200 ml-0.5">{ratingVal}</span>
               </div>
               {product.brand && (
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                <span className="text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-slate-400 truncate max-w-[70px] sm:max-w-none">
                   {product.brand}
                 </span>
               )}
             </div>
 
-            <h3 className="line-clamp-1 text-lg sm:text-xl font-black text-white group-hover:text-cyan-300 transition-colors">
+            <h3 className="line-clamp-1 text-sm sm:text-xl font-black text-white group-hover:text-cyan-300 transition-colors">
               {product.name}
             </h3>
-            <p className="mt-1.5 sm:mt-2 line-clamp-2 text-sm sm:text-base text-slate-200 leading-relaxed font-medium">
+            <p className="mt-1 sm:mt-2 line-clamp-2 text-[11px] sm:text-base text-slate-300 leading-snug sm:leading-relaxed font-medium">
               {product.description}
             </p>
           </div>
 
-          <div className="mt-4 sm:mt-5 pt-3.5 sm:pt-4 border-t border-slate-800 flex items-center justify-between gap-2">
+          <div className="mt-2.5 sm:mt-5 pt-2 sm:pt-4 border-t border-slate-800 flex items-center justify-between gap-1.5 sm:gap-2">
             <div>
-              <span className="text-2xl sm:text-3xl font-black tracking-tight block" style={{ color: primaryColor }}>
+              <span className="text-base sm:text-3xl font-black tracking-tight block" style={{ color: primaryColor }}>
                 ₹{product.price.toLocaleString('en-IN')}
               </span>
               {product.originalPrice > product.price && (
-                <span className="text-xs sm:text-sm line-through text-slate-400 font-bold">
+                <span className="text-[10px] sm:text-sm line-through text-slate-400 font-bold">
                   ₹{product.originalPrice.toLocaleString('en-IN')}
                 </span>
               )}
@@ -320,7 +333,7 @@ const ProductCard = memo(
                 e.stopPropagation();
                 onAddToCart(product);
               }}
-              className={`flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all duration-150 disabled:opacity-40 ${
+              className={`flex items-center gap-1 sm:gap-2 px-2.5 py-1.5 sm:px-5 sm:py-3 rounded-lg sm:rounded-xl text-xs sm:text-base font-black cursor-pointer active:scale-95 transition-all duration-150 disabled:opacity-40 ${
                 isAdded
                   ? 'bg-emerald-500 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
                   : 'text-slate-950 shadow-lg'
@@ -333,17 +346,17 @@ const ProductCard = memo(
             >
               {isAdded ? (
                 <>
-                  <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3]" /> Added
+                  <Check className="w-3.5 h-3.5 sm:w-5 sm:h-5 stroke-[3]" /> Added
                 </>
               ) : (
                 <>
-                  <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3]" /> Add
+                  <Plus className="w-3.5 h-3.5 sm:w-5 sm:h-5 stroke-[3]" /> Add
                 </>
               )}
             </button>
           </div>
         </div>
-      </article>
+      </motion.article>
     );
   }
 );
@@ -379,6 +392,10 @@ function App() {
   const [showAuth, setShowAuth] = useState(false);
   const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('userInfo')) || null);
 
+  // Toast & Scroll-to-top
+  const [toastMsg, setToastMsg] = useState('');
+  const [showScrollTop, setShowScrollTop] = useState(false);
+
   // Drawers & Modals
   const [showAdmin, setShowAdmin] = useState(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
@@ -405,6 +422,11 @@ function App() {
 
   const mainScrollRef = useRef(null);
   const catalogRef = useRef(null);
+
+  const triggerToast = useCallback((msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 2200);
+  }, []);
 
   const googleClientId =
     import.meta.env.VITE_GOOGLE_CLIENT_ID ||
@@ -510,6 +532,21 @@ function App() {
     return ['All', ...Array.from(bSet)];
   }, [products]);
 
+  const hasActiveFilters =
+    selectedCategory !== 'All' ||
+    selectedBrand !== 'All' ||
+    maxPriceFilter < 50000 ||
+    searchQuery.trim() !== '';
+
+  const resetAllFilters = useCallback(() => {
+    setSelectedCategory('All');
+    setSelectedBrand('All');
+    setMaxPriceFilter(50000);
+    setSearchQuery('');
+    setSortBy('newest');
+    triggerToast('Filters cleared');
+  }, [triggerToast]);
+
   // Filtered & Sorted Products
   const filteredProducts = useMemo(() => {
     let result = [...products];
@@ -568,30 +605,35 @@ function App() {
     localStorage.removeItem('userInfo');
     setUser(null);
     setProfileOpen(false);
-  }, []);
+    triggerToast('Logged out successfully');
+  }, [triggerToast]);
 
-  const handleAddToCart = useCallback((product, selectedVariant = {}) => {
-    setCart((prev) => {
-      const existing = prev.find(
-        (item) =>
-          item._id === product._id &&
-          item.selectedColour === selectedVariant.selectedColour &&
-          item.selectedSize === selectedVariant.selectedSize
-      );
-      if (existing) {
-        return prev.map((item) =>
-          item._id === product._id &&
-          item.selectedColour === selectedVariant.selectedColour &&
-          item.selectedSize === selectedVariant.selectedSize
-            ? { ...item, qty: item.qty + 1 }
-            : item
+  const handleAddToCart = useCallback(
+    (product, selectedVariant = {}) => {
+      setCart((prev) => {
+        const existing = prev.find(
+          (item) =>
+            item._id === product._id &&
+            item.selectedColour === selectedVariant.selectedColour &&
+            item.selectedSize === selectedVariant.selectedSize
         );
-      }
-      return [...prev, { ...product, ...selectedVariant, qty: 1 }];
-    });
-    setAddedId(product._id);
-    setTimeout(() => setAddedId(null), 700);
-  }, []);
+        if (existing) {
+          return prev.map((item) =>
+            item._id === product._id &&
+            item.selectedColour === selectedVariant.selectedColour &&
+            item.selectedSize === selectedVariant.selectedSize
+              ? { ...item, qty: item.qty + 1 }
+              : item
+          );
+        }
+        return [...prev, { ...product, ...selectedVariant, qty: 1 }];
+      });
+      setAddedId(product._id);
+      triggerToast(`Added ${product.name} to cart`);
+      setTimeout(() => setAddedId(null), 700);
+    },
+    [triggerToast]
+  );
 
   const handleBuyNow = useCallback((product, qty = 1, selectedVariant = {}) => {
     setCart((prev) => {
@@ -616,26 +658,36 @@ function App() {
     );
   }, []);
 
-  const handleSaveForLater = useCallback((item) => {
-    setCart((prev) => prev.filter((c) => c._id !== item._id));
-    setSavedForLater((prev) => (prev.some((s) => s._id === item._id) ? prev : [...prev, item]));
-  }, []);
+  const handleSaveForLater = useCallback(
+    (item) => {
+      setCart((prev) => prev.filter((c) => c._id !== item._id));
+      setSavedForLater((prev) => (prev.some((s) => s._id === item._id) ? prev : [...prev, item]));
+      triggerToast('Saved for later');
+    },
+    [triggerToast]
+  );
 
-  const handleMoveToCart = useCallback((item) => {
-    setSavedForLater((prev) => prev.filter((s) => s._id !== item._id));
-    setCart((prev) => [...prev, { ...item, qty: item.qty || 1 }]);
-  }, []);
+  const handleMoveToCart = useCallback(
+    (item) => {
+      setSavedForLater((prev) => prev.filter((s) => s._id !== item._id));
+      setCart((prev) => [...prev, { ...item, qty: item.qty || 1 }]);
+      triggerToast('Moved to cart');
+    },
+    [triggerToast]
+  );
 
   const toggleWishlist = useCallback(
     (id) => {
-      setWishlist((prev) =>
-        prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-      );
+      setWishlist((prev) => {
+        const exists = prev.includes(id);
+        triggerToast(exists ? 'Removed from Wishlist' : 'Added to Wishlist');
+        return exists ? prev.filter((item) => item !== id) : [...prev, id];
+      });
       if (user?._id && !id.startsWith('lornex-')) {
         axios.post(`${API_BASE}/api/users/${user._id}/wishlist`, { productId: id }).catch(() => {});
       }
     },
-    [user]
+    [user, triggerToast]
   );
 
   // Coupon Apply
@@ -657,6 +709,7 @@ function App() {
             fixedDiscount: res.data.discount,
           });
           setCopiedCode(cleanCode);
+          triggerToast(`Coupon ${cleanCode} applied!`);
           setTimeout(() => setCopiedCode(''), 1800);
           return;
         }
@@ -665,13 +718,14 @@ function App() {
         if (fallback) {
           setAppliedCoupon(fallback);
           setCopiedCode(cleanCode);
+          triggerToast(`Coupon ${cleanCode} applied!`);
           setTimeout(() => setCopiedCode(''), 1800);
           return;
         }
         setCouponError(err.response?.data?.message || 'Invalid coupon code');
       }
     },
-    [cart]
+    [cart, triggerToast]
   );
 
   const handleCopyCoupon = useCallback(
@@ -718,6 +772,10 @@ function App() {
     }
   }, []);
 
+  const handleMainScroll = useCallback((e) => {
+    setShowScrollTop(e.currentTarget.scrollTop > 400);
+  }, []);
+
   // Cancel / Return Order Actions
   const handleCancelOrder = async (orderId) => {
     const reason = window.prompt('Enter reason for cancellation:');
@@ -725,6 +783,7 @@ function App() {
     try {
       await axios.put(`${API_BASE}/api/orders/${orderId}/cancel`, { reason });
       fetchUserOrders();
+      triggerToast('Order cancelled');
     } catch (err) {
       alert(err.response?.data?.message || 'Unable to cancel order');
     }
@@ -736,6 +795,7 @@ function App() {
     try {
       await axios.put(`${API_BASE}/api/orders/${orderId}/return`, { reason });
       fetchUserOrders();
+      triggerToast('Return requested');
     } catch (err) {
       alert(err.response?.data?.message || 'Unable to request return');
     }
@@ -750,7 +810,7 @@ function App() {
       const updated = { ...user, ...res.data };
       localStorage.setItem('userInfo', JSON.stringify(updated));
       setUser(updated);
-      alert('Profile updated successfully!');
+      triggerToast('Profile updated!');
     } catch {
       alert('Failed to update profile');
     }
@@ -765,7 +825,8 @@ function App() {
       const updated = { ...user, addresses: res.data };
       localStorage.setItem('userInfo', JSON.stringify(updated));
       setUser(updated);
-      setNewAddress({ fullName: '', mobileNumber: '', houseStreet: '', district: '', state: 'Kerala', pincode: '' });
+      setNewAddress({ fullName: '', phone: '', houseStreet: '', city: '', state: 'Kerala', pincode: '' });
+      triggerToast('Address saved!');
     } catch {
       alert('Failed to save address');
     }
@@ -827,6 +888,22 @@ function App() {
           }}
           className="h-[100dvh] overflow-hidden flex flex-col text-white relative antialiased selection:bg-cyan-400 selection:text-slate-950"
         >
+          {/* FLIPKART-STYLE FLOATING TOAST NOTIFICATION */}
+          <AnimatePresence>
+            {toastMsg && (
+              <motion.div
+                initial={{ opacity: 0, y: -30, scale: 0.92 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -20, scale: 0.92 }}
+                className="fixed top-16 left-1/2 -translate-x-1/2 z-[100] px-5 py-2.5 rounded-full bg-[#0b1326]/95 backdrop-blur-md border-2 shadow-[0_10px_30px_rgba(0,0,0,0.9)] flex items-center gap-2 text-sm font-black text-white whitespace-nowrap"
+                style={{ borderColor: primaryColor }}
+              >
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{toastMsg}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {/* ANIMATED ROTATING BACKGROUND LINES & COLOR SHIFT */}
           <style>{`
             @keyframes spinSlowLines {
@@ -847,7 +924,7 @@ function App() {
               height: 180vmax;
               pointer-events: none;
               z-index: 0;
-              opacity: 0.24;
+              opacity: 0.22;
               background-image:
                 repeating-linear-gradient(0deg, transparent, transparent 48px, var(--theme-primary) 49px, transparent 50px),
                 repeating-linear-gradient(90deg, transparent, transparent 48px, var(--theme-secondary) 49px, transparent 50px),
@@ -859,7 +936,7 @@ function App() {
           <div className="rotating-bg-lines" aria-hidden="true" />
 
           {/* Top Utility Bar */}
-          <div className="relative z-30 shrink-0 py-2 px-4 bg-[#040812]/95 border-b border-slate-800 text-xs sm:text-base font-extrabold tracking-wide">
+          <div className="relative z-30 shrink-0 py-1.5 sm:py-2 px-3 sm:px-4 bg-[#040812]/95 border-b border-slate-800 text-[11px] sm:text-base font-extrabold tracking-wide">
             <div className="max-w-[1440px] mx-auto flex items-center justify-between" style={{ color: primaryColor }}>
               <span className="flex items-center gap-1.5 sm:gap-2 truncate">
                 <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -882,19 +959,19 @@ function App() {
 
           {/* Main Fixed Header */}
           <header className="relative z-30 shrink-0 bg-[#060b16]/95 border-b border-slate-800 shadow-[0_8px_30px_rgba(0,0,0,0.85)]">
-            <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
+            <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
               <button
                 type="button"
                 onClick={scrollToTop}
                 className="flex items-center gap-2 sm:gap-3 cursor-pointer active:scale-95 transition-transform shrink-0"
               >
                 <span
-                  className="w-9 h-9 sm:w-11 sm:h-11 flex items-center justify-center rounded-xl text-slate-950 shadow-lg"
+                  className="w-8 h-8 sm:w-11 sm:h-11 flex items-center justify-center rounded-xl text-slate-950 shadow-lg"
                   style={{ background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})` }}
                 >
                   <Zap className="w-5 h-5 sm:w-7 sm:h-7 fill-current" />
                 </span>
-                <span className="text-2xl sm:text-4xl font-black tracking-widest text-white">
+                <span className="text-xl sm:text-4xl font-black tracking-widest text-white">
                   LORNEX
                 </span>
               </button>
@@ -928,10 +1005,10 @@ function App() {
                   type="button"
                   onClick={() => setShowAdmin(true)}
                   aria-label="Open Admin Dashboard"
-                  className="flex items-center gap-2 p-2.5 sm:px-3.5 sm:py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all"
+                  className="flex items-center gap-2 p-2 sm:px-3.5 sm:py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all"
                   style={{ color: primaryColor, borderColor: primaryColor }}
                 >
-                  <LayoutDashboard className="w-5 h-5" />
+                  <LayoutDashboard className="w-4 h-4 sm:w-5 sm:h-5" />
                   <span className="hidden md:inline">Admin</span>
                 </button>
 
@@ -953,10 +1030,10 @@ function App() {
                   type="button"
                   onClick={() => setCartOpen(true)}
                   aria-label={`Open cart with ${totalItems} items`}
-                  className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:px-3.5 sm:py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border border-slate-700 text-white text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all"
+                  className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border border-slate-700 text-white text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all"
                 >
-                  <ShoppingCart className="w-5 h-5" style={{ color: primaryColor }} />
-                  <span className="text-base sm:text-lg tabular-nums" style={{ color: primaryColor }}>
+                  <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: primaryColor }} />
+                  <span className="text-sm sm:text-lg tabular-nums" style={{ color: primaryColor }}>
                     {totalItems}
                   </span>
                 </button>
@@ -966,18 +1043,18 @@ function App() {
                     <button
                       type="button"
                       onClick={() => setProfileOpen(true)}
-                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:px-3.5 sm:py-3 rounded-xl bg-[#0f1933] hover:bg-slate-800 border text-white text-sm sm:text-base font-extrabold cursor-pointer transition-all"
+                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl bg-[#0f1933] hover:bg-slate-800 border text-white text-xs sm:text-base font-extrabold cursor-pointer transition-all"
                       style={{ borderColor: primaryColor }}
                     >
                       <User className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: primaryColor }} />
-                      <span className="max-w-[70px] sm:max-w-[110px] truncate">{user.name}</span>
+                      <span className="max-w-[60px] sm:max-w-[110px] truncate">{user.name}</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleLogout}
                       title="Logout"
                       aria-label="Logout"
-                      className="flex items-center justify-center p-2.5 sm:p-3 rounded-xl bg-[#0b1326] hover:bg-red-500/20 border border-slate-700 text-red-400 cursor-pointer active:scale-95 transition-colors"
+                      className="flex items-center justify-center p-2 sm:p-3 rounded-xl bg-[#0b1326] hover:bg-red-500/20 border border-slate-700 text-red-400 cursor-pointer active:scale-95 transition-colors"
                     >
                       <LogOut className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
@@ -986,7 +1063,7 @@ function App() {
                   <button
                     type="button"
                     onClick={() => setShowAuth(true)}
-                    className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl hover:brightness-110 text-white text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all shadow-lg"
+                    className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2 sm:py-3 rounded-xl hover:brightness-110 text-white text-xs sm:text-base font-black cursor-pointer active:scale-95 transition-all shadow-lg"
                     style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
                   >
                     <User className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -996,7 +1073,7 @@ function App() {
               </div>
             </div>
 
-            {/* Mobile Search Bar (Only visible on mobile) */}
+            {/* Mobile Search Bar */}
             <div className="sm:hidden px-3 pb-2.5">
               <form onSubmit={(e) => e.preventDefault()} className="flex items-center" role="search">
                 <input
@@ -1020,7 +1097,7 @@ function App() {
           </header>
 
           {/* Body Wrapper */}
-          <div className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 flex gap-6 relative z-10">
+          <div className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 py-3 sm:py-5 flex gap-6 relative z-10">
             {/* FIXED ANIMATED LEFT SIDEBAR (Desktop) */}
             <motion.aside
               aria-label="Category Sidebar Navigation"
@@ -1168,12 +1245,13 @@ function App() {
             {/* INDEPENDENT SCROLLABLE CONTENT AREA */}
             <main
               ref={mainScrollRef}
-              className="flex-1 min-w-0 h-full overflow-y-auto pr-0.5 sm:pr-1 pb-24 lg:pb-4 flex flex-col gap-7 sm:gap-9 scroll-smooth"
+              onScroll={handleMainScroll}
+              className="flex-1 min-w-0 h-full overflow-y-auto pr-0.5 sm:pr-1 pb-24 lg:pb-6 flex flex-col gap-6 sm:gap-9 scroll-smooth"
             >
               {/* 1. DYNAMIC UPLOADED BANNERS OR DEFAULT HERO SECTION */}
               {activeBanner ? (
                 <section
-                  className="relative overflow-hidden rounded-3xl border-2 shadow-2xl shrink-0 min-h-[280px] sm:min-h-[400px] flex items-end p-5 sm:p-10 bg-[#081024]"
+                  className="relative overflow-hidden rounded-3xl border-2 shadow-2xl shrink-0 min-h-[260px] sm:min-h-[400px] flex items-end p-5 sm:p-10 bg-[#081024]"
                   style={{ borderColor: primaryColor }}
                 >
                   <img
@@ -1184,22 +1262,22 @@ function App() {
                   <div className="absolute inset-0 bg-gradient-to-t from-[#02040a] via-[#02040a]/65 to-transparent" />
 
                   <div className="relative z-10 max-w-3xl">
-                    <h1 className="text-3xl sm:text-6xl font-black text-white leading-tight">
+                    <h1 className="text-2xl sm:text-6xl font-black text-white leading-tight">
                       {activeBanner.title || 'Next-Gen Electronics'}
                     </h1>
                     {(activeBanner.description || activeBanner.subtitle) && (
-                      <p className="mt-2 sm:mt-3 text-base sm:text-xl text-slate-100 font-semibold">
+                      <p className="mt-2 sm:mt-3 text-sm sm:text-xl text-slate-100 font-semibold">
                         {activeBanner.description || activeBanner.subtitle}
                       </p>
                     )}
                     <button
                       type="button"
                       onClick={() => handleSelectCategory('All', true)}
-                      className="mt-5 sm:mt-6 inline-flex items-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 rounded-xl text-slate-950 font-black text-base sm:text-lg uppercase tracking-wider cursor-pointer active:scale-95 transition-all"
+                      className="mt-4 sm:mt-6 inline-flex items-center gap-2 sm:gap-3 px-5 sm:px-8 py-2.5 sm:py-4 rounded-xl text-slate-950 font-black text-sm sm:text-lg uppercase tracking-wider cursor-pointer active:scale-95 transition-all"
                       style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
                     >
                       <span>{activeBanner.buttonText || 'Shop Now'}</span>
-                      <ArrowRight className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
+                      <ArrowRight className="w-4 h-4 sm:w-6 sm:h-6 stroke-[2.5]" />
                     </button>
                   </div>
 
@@ -1211,8 +1289,8 @@ function App() {
                           type="button"
                           onClick={() => setActiveBannerIdx(idx)}
                           aria-label={`Banner ${idx + 1}`}
-                          className={`h-3 rounded-full transition-all cursor-pointer ${
-                            idx === activeBannerIdx ? 'w-8 sm:w-10' : 'w-3 bg-white/40'
+                          className={`h-2.5 sm:h-3 rounded-full transition-all cursor-pointer ${
+                            idx === activeBannerIdx ? 'w-7 sm:w-10' : 'w-2.5 sm:w-3 bg-white/40'
                           }`}
                           style={idx === activeBannerIdx ? { backgroundColor: primaryColor } : undefined}
                         />
@@ -1225,33 +1303,33 @@ function App() {
                   initial={{ opacity: 0, y: 14 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.35, ease: 'easeOut' }}
-                  className="relative overflow-hidden p-5 sm:p-11 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center rounded-3xl bg-gradient-to-br from-[#081024]/95 via-[#0c142c]/95 to-[#140e2e]/95 border-2 shadow-2xl shrink-0 transform-gpu"
+                  className="relative overflow-hidden p-4 sm:p-11 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 items-center rounded-3xl bg-gradient-to-br from-[#081024]/95 via-[#0c142c]/95 to-[#140e2e]/95 border-2 shadow-2xl shrink-0 transform-gpu"
                   style={{ borderColor: primaryColor }}
                 >
                   <div className="lg:col-span-7 flex flex-col items-start relative z-10">
                     <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-3 sm:mb-4">
                       <span
-                        className="px-3 py-1 sm:px-4 sm:py-1.5 rounded-full bg-white/10 border text-xs sm:text-base font-black tracking-wider uppercase"
+                        className="px-2.5 py-1 sm:px-4 sm:py-1.5 rounded-full bg-white/10 border text-[11px] sm:text-base font-black tracking-wider uppercase"
                         style={{ color: primaryColor, borderColor: primaryColor }}
                       >
                         UP TO 45% OFF TECH
                       </span>
                       <span
-                        className="px-3 py-1 sm:px-4 sm:py-1.5 rounded-full bg-white/10 border text-xs sm:text-base font-black tracking-wider uppercase"
+                        className="px-2.5 py-1 sm:px-4 sm:py-1.5 rounded-full bg-white/10 border text-[11px] sm:text-base font-black tracking-wider uppercase"
                         style={{ color: secondaryColor, borderColor: secondaryColor }}
                       >
                         LIMITED TIME DROP
                       </span>
                     </div>
 
-                    <h1 className="text-3xl sm:text-6xl font-black tracking-tight text-white leading-[1.12]">
+                    <h1 className="text-2xl sm:text-6xl font-black tracking-tight text-white leading-[1.12]">
                       Great Tech Finds.
                       <span className="block mt-1 sm:mt-2" style={{ color: primaryColor }}>
                         Unbeatable Prices.
                       </span>
                     </h1>
 
-                    <p className="mt-3 sm:mt-5 max-w-xl text-sm sm:text-xl text-slate-100 leading-relaxed font-semibold">
+                    <p className="mt-2.5 sm:mt-5 max-w-xl text-xs sm:text-xl text-slate-200 leading-relaxed font-semibold">
                       Shop smarter with flagship AMOLED smart watches, studio ANC headphones, 4K drones, and high-speed GaN accessories.
                     </p>
 
@@ -1263,28 +1341,28 @@ function App() {
                           mainScrollRef.current.scrollTo({ top: el.offsetTop - 20, behavior: 'smooth' });
                         }
                       }}
-                      className="mt-5 sm:mt-8 inline-flex items-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 rounded-xl hover:brightness-110 active:scale-95 text-slate-950 font-black text-sm sm:text-lg uppercase tracking-wider shadow-xl cursor-pointer transform-gpu transition-all duration-150"
+                      className="mt-4 sm:mt-8 inline-flex items-center gap-2 sm:gap-3 px-5 sm:px-8 py-2.5 sm:py-4 rounded-xl hover:brightness-110 active:scale-95 text-slate-950 font-black text-xs sm:text-lg uppercase tracking-wider shadow-xl cursor-pointer transform-gpu transition-all duration-150"
                       style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
                     >
                       <span>Explore Today&apos;s Deals</span>
-                      <ArrowRight className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
+                      <ArrowRight className="w-4 h-4 sm:w-6 sm:h-6 stroke-[2.5]" />
                     </button>
                   </div>
 
                   <div className="lg:col-span-5 grid grid-cols-2 gap-3 sm:gap-4 relative z-10">
                     <div
                       onClick={() => handleSelectProduct(DEFAULT_PRODUCTS[1])}
-                      className="p-3 sm:p-4 rounded-2xl bg-[#060b16] border-2 shadow-xl flex flex-col justify-between cursor-pointer transform-gpu transition-transform duration-200 hover:-translate-y-1.5 hover:scale-[1.03]"
+                      className="p-2.5 sm:p-4 rounded-2xl bg-[#060b16] border-2 shadow-xl flex flex-col justify-between cursor-pointer transform-gpu transition-transform duration-200 hover:-translate-y-1.5 hover:scale-[1.03]"
                       style={{ borderColor: primaryColor }}
                     >
-                      <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center justify-between mb-1.5 sm:mb-2">
                         <span
-                          className="px-2 py-0.5 sm:px-3 sm:py-1 rounded-md text-slate-950 text-xs sm:text-sm font-black"
+                          className="px-2 py-0.5 sm:px-3 sm:py-1 rounded-md text-slate-950 text-[10px] sm:text-sm font-black"
                           style={{ backgroundColor: primaryColor }}
                         >
                           -30%
                         </span>
-                        <span className="text-[10px] sm:text-sm font-black" style={{ color: primaryColor }}>
+                        <span className="text-[9px] sm:text-sm font-black" style={{ color: primaryColor }}>
                           TOP RATED
                         </span>
                       </div>
@@ -1293,25 +1371,25 @@ function App() {
                         alt="SonicPulse Headphones"
                         className="w-full h-24 sm:h-36 object-cover rounded-xl"
                       />
-                      <p className="mt-2 sm:mt-3 font-black truncate text-white text-sm sm:text-lg">SonicPulse ANC</p>
-                      <span className="font-black text-base sm:text-xl" style={{ color: primaryColor }}>
+                      <p className="mt-2 sm:mt-3 font-black truncate text-white text-xs sm:text-lg">SonicPulse ANC</p>
+                      <span className="font-black text-sm sm:text-xl" style={{ color: primaryColor }}>
                         ₹6,999
                       </span>
                     </div>
 
                     <div
                       onClick={() => handleSelectProduct(DEFAULT_PRODUCTS[0])}
-                      className="p-3 sm:p-4 rounded-2xl bg-[#060b16] border-2 shadow-xl flex flex-col justify-between mt-3 sm:mt-5 cursor-pointer transform-gpu transition-transform duration-200 hover:-translate-y-1.5 hover:scale-[1.03]"
+                      className="p-2.5 sm:p-4 rounded-2xl bg-[#060b16] border-2 shadow-xl flex flex-col justify-between mt-3 sm:mt-5 cursor-pointer transform-gpu transition-transform duration-200 hover:-translate-y-1.5 hover:scale-[1.03]"
                       style={{ borderColor: secondaryColor }}
                     >
-                      <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center justify-between mb-1.5 sm:mb-2">
                         <span
-                          className="px-2 py-0.5 sm:px-3 sm:py-1 rounded-md text-white text-xs sm:text-sm font-black"
+                          className="px-2 py-0.5 sm:px-3 sm:py-1 rounded-md text-white text-[10px] sm:text-sm font-black"
                           style={{ backgroundColor: secondaryColor }}
                         >
                           NEW
                         </span>
-                        <span className="text-[10px] sm:text-sm font-black" style={{ color: secondaryColor }}>
+                        <span className="text-[9px] sm:text-sm font-black" style={{ color: secondaryColor }}>
                           AMOLED
                         </span>
                       </div>
@@ -1320,8 +1398,8 @@ function App() {
                         alt="ChronoX Pro Watch"
                         className="w-full h-24 sm:h-36 object-cover rounded-xl"
                       />
-                      <p className="mt-2 sm:mt-3 font-black truncate text-white text-sm sm:text-lg">ChronoX Pro Watch</p>
-                      <span className="font-black text-base sm:text-xl" style={{ color: secondaryColor }}>
+                      <p className="mt-2 sm:mt-3 font-black truncate text-white text-xs sm:text-lg">ChronoX Pro Watch</p>
+                      <span className="font-black text-sm sm:text-xl" style={{ color: secondaryColor }}>
                         ₹4,999
                       </span>
                     </div>
@@ -1331,14 +1409,14 @@ function App() {
 
               {/* 2. SHOP BY CATEGORY */}
               <section aria-labelledby="category-heading" className="shrink-0">
-                <div className="flex items-center justify-between mb-4 sm:mb-5">
-                  <h2 id="category-heading" className="text-2xl sm:text-4xl font-black text-white tracking-tight">
+                <div className="flex items-center justify-between mb-3.5 sm:mb-5">
+                  <h2 id="category-heading" className="text-xl sm:text-4xl font-black text-white tracking-tight">
                     Shop By <span style={{ color: primaryColor }}>Category</span>
                   </h2>
                   <button
                     type="button"
                     onClick={() => handleSelectCategory('All', false)}
-                    className="cursor-pointer flex items-center gap-1.5 text-sm sm:text-lg font-black transition-colors"
+                    className="cursor-pointer flex items-center gap-1 text-xs sm:text-lg font-black transition-colors"
                     style={{ color: primaryColor }}
                   >
                     <span>View All</span>
@@ -1346,7 +1424,7 @@ function App() {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 sm:gap-4">
                   {CATEGORY_VISUALS.map((cat) => {
                     const isSelected = selectedCategory === cat.name;
                     return (
@@ -1354,14 +1432,14 @@ function App() {
                         key={cat.name}
                         type="button"
                         onClick={() => handleSelectCategory(cat.name, true)}
-                        className={`group p-3 sm:p-4 text-left cursor-pointer flex flex-col rounded-2xl transform-gpu transition-all duration-150 hover:-translate-y-1 active:scale-95 ${
+                        className={`group p-2.5 sm:p-4 text-left cursor-pointer flex flex-col rounded-2xl transform-gpu transition-all duration-150 hover:-translate-y-1 active:scale-95 ${
                           isSelected
                             ? 'bg-[#0e1933] border-2 shadow-xl'
                             : 'bg-[#080d1a]/95 border-2 border-slate-800 hover:border-cyan-400/60'
                         }`}
                         style={isSelected ? { borderColor: primaryColor } : undefined}
                       >
-                        <div className="h-24 sm:h-32 w-full overflow-hidden mb-2.5 sm:mb-3.5 rounded-xl bg-slate-900">
+                        <div className="h-20 sm:h-32 w-full overflow-hidden mb-2 sm:mb-3.5 rounded-xl bg-slate-900">
                           <img
                             src={cat.image}
                             alt={cat.label}
@@ -1370,12 +1448,12 @@ function App() {
                           />
                         </div>
                         <span
-                          className="text-base sm:text-xl font-black"
+                          className="text-sm sm:text-xl font-black"
                           style={{ color: isSelected ? primaryColor : '#ffffff' }}
                         >
                           {cat.label}
                         </span>
-                        <span className="text-xs sm:text-base font-bold text-slate-200 mt-0.5 sm:mt-1">{cat.subtitle}</span>
+                        <span className="text-[11px] sm:text-base font-bold text-slate-300 mt-0.5 sm:mt-1">{cat.subtitle}</span>
                       </button>
                     );
                   })}
@@ -1386,27 +1464,27 @@ function App() {
               {dailyDeals.length > 0 && (
                 <section
                   id="daily-deals"
-                  className="p-4 sm:p-8 rounded-3xl bg-gradient-to-r from-[#070d1f]/95 via-[#0c142d]/95 to-[#130d29]/95 border-2 shadow-xl shrink-0"
+                  className="p-3.5 sm:p-8 rounded-3xl bg-gradient-to-r from-[#070d1f]/95 via-[#0c142d]/95 to-[#130d29]/95 border-2 shadow-xl shrink-0"
                   style={{ borderColor: secondaryColor }}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-4 mb-5 sm:mb-6">
-                    <div className="flex items-center gap-3 sm:gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6">
+                    <div className="flex items-center gap-2.5 sm:gap-4">
                       <span
-                        className="w-11 h-11 sm:w-14 sm:h-14 flex items-center justify-center rounded-xl text-slate-950 shadow-lg shrink-0"
+                        className="w-10 h-10 sm:w-14 sm:h-14 flex items-center justify-center rounded-xl text-slate-950 shadow-lg shrink-0"
                         style={{ background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})` }}
                       >
-                        <Zap className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />
+                        <Zap className="w-5 h-5 sm:w-7 sm:h-7 fill-current" />
                       </span>
                       <div>
-                        <h2 className="text-2xl sm:text-4xl font-black text-white">Daily Flash Deals</h2>
-                        <p className="text-sm sm:text-lg font-semibold text-slate-200">Fresh electronics drops every 24 hours</p>
+                        <h2 className="text-xl sm:text-4xl font-black text-white">Daily Flash Deals</h2>
+                        <p className="text-xs sm:text-lg font-semibold text-slate-200">Fresh electronics drops every 24 hours</p>
                       </div>
                     </div>
 
                     <DealCountdown primaryColor={primaryColor} />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
                     {dailyDeals.map((deal) => {
                       const oldPrice = deal.originalPrice || Math.round(deal.price * 1.35);
                       const isAdded = addedId === deal._id;
@@ -1414,10 +1492,10 @@ function App() {
                         <div
                           key={deal._id}
                           onClick={() => handleSelectProduct(deal)}
-                          className="group cursor-pointer p-4 rounded-2xl bg-[#080d1a] border-2 border-slate-800 hover:border-cyan-400 flex flex-col justify-between shadow-lg transform-gpu transition-all duration-200 hover:-translate-y-1.5"
+                          className="group cursor-pointer p-2.5 sm:p-4 rounded-2xl bg-[#080d1a] border-2 border-slate-800 hover:border-cyan-400 flex flex-col justify-between shadow-lg transform-gpu transition-all duration-200 hover:-translate-y-1.5"
                         >
                           <div>
-                            <div className="relative h-44 sm:h-48 overflow-hidden mb-3.5 rounded-xl bg-slate-900">
+                            <div className="relative h-32 sm:h-48 overflow-hidden mb-2.5 sm:mb-3.5 rounded-xl bg-slate-900">
                               <img
                                 src={resolveImageUrl(deal.image || deal.mainImage)}
                                 alt={deal.name}
@@ -1425,27 +1503,25 @@ function App() {
                                 className="w-full h-full object-cover transform-gpu transition-transform duration-300 group-hover:scale-105"
                               />
                               <span
-                                className="absolute top-2.5 left-2.5 px-3 py-1 rounded-md text-slate-950 text-xs sm:text-sm font-black shadow"
+                                className="absolute top-2 left-2 px-2 py-0.5 sm:px-3 sm:py-1 rounded-md text-slate-950 text-[10px] sm:text-sm font-black shadow"
                                 style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
                               >
                                 -26% OFF
                               </span>
                             </div>
 
-                            <h3 className="line-clamp-1 text-lg sm:text-xl font-black text-white">{deal.name}</h3>
+                            <h3 className="line-clamp-1 text-sm sm:text-xl font-black text-white">{deal.name}</h3>
 
-                            <div className="flex items-center gap-1.5 mt-2">
-                              {[1, 2, 3, 4, 5].map((s) => (
-                                <Star key={s} className="w-4 h-4 sm:w-5 sm:h-5 fill-cyan-400 text-cyan-400" />
-                              ))}
-                              <span className="text-sm sm:text-base font-bold text-slate-200 ml-1">(4.9)</span>
+                            <div className="flex items-center gap-1 mt-1 sm:mt-2">
+                              <Star className="w-3.5 h-3.5 sm:w-5 sm:h-5 fill-cyan-400 text-cyan-400" />
+                              <span className="text-xs sm:text-base font-bold text-slate-200 ml-0.5">(4.9)</span>
                             </div>
 
-                            <div className="flex items-baseline gap-3 mt-3">
-                              <span className="text-2xl sm:text-3xl font-black" style={{ color: primaryColor }}>
+                            <div className="flex items-baseline gap-2 mt-2 sm:mt-3">
+                              <span className="text-base sm:text-3xl font-black" style={{ color: primaryColor }}>
                                 ₹{deal.price.toLocaleString('en-IN')}
                               </span>
-                              <span className="line-through text-base sm:text-lg font-bold text-slate-400">
+                              <span className="line-through text-[11px] sm:text-lg font-bold text-slate-400">
                                 ₹{oldPrice.toLocaleString('en-IN')}
                               </span>
                             </div>
@@ -1457,7 +1533,7 @@ function App() {
                               e.stopPropagation();
                               handleAddToCart(deal);
                             }}
-                            className={`w-full mt-4 py-3 sm:py-3.5 rounded-xl flex items-center justify-center gap-2 text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all duration-150 ${
+                            className={`w-full mt-2.5 sm:mt-4 py-2 sm:py-3.5 rounded-xl flex items-center justify-center gap-1.5 sm:gap-2 text-xs sm:text-base font-black cursor-pointer active:scale-95 transition-all duration-150 ${
                               isAdded ? 'bg-emerald-500 text-slate-950' : 'text-slate-950'
                             }`}
                             style={
@@ -1468,11 +1544,11 @@ function App() {
                           >
                             {isAdded ? (
                               <>
-                                <Check className="w-5 h-5 stroke-[3]" /> Added to Cart
+                                <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3]" /> Added
                               </>
                             ) : (
                               <>
-                                <ShoppingCart className="w-5 h-5 stroke-[2.5]" /> Add to Cart
+                                <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" /> Add
                               </>
                             )}
                           </button>
@@ -1485,24 +1561,34 @@ function App() {
 
               {/* 4. FULL POPULAR ELECTRONICS CATALOG WITH SORT & FILTERS */}
               <section ref={catalogRef} id="catalog" className="shrink-0">
-                <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-5 pb-3 sm:pb-4 border-b border-slate-800">
                   <div>
-                    <h2 className="text-2xl sm:text-4xl font-black text-white">
+                    <h2 className="text-xl sm:text-4xl font-black text-white">
                       Popular <span style={{ color: primaryColor }}>Electronics</span>
                     </h2>
-                    <p className="text-sm sm:text-lg font-semibold text-slate-200 mt-1">
+                    <p className="text-xs sm:text-lg font-semibold text-slate-200 mt-0.5 sm:mt-1">
                       Showing <strong className="font-black" style={{ color: primaryColor }}>{filteredProducts.length}</strong> verified items
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={resetAllFilters}
+                        className="px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/60 text-red-300 text-xs sm:text-sm font-black cursor-pointer active:scale-95"
+                      >
+                        Clear Filters
+                      </button>
+                    )}
+
                     <select
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value)}
                       aria-label="Sort products"
-                      className="px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#080d1a] border border-slate-700 text-white font-bold text-sm sm:text-base focus:outline-none focus:border-cyan-400 cursor-pointer"
+                      className="px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#080d1a] border border-slate-700 text-white font-bold text-xs sm:text-base focus:outline-none focus:border-cyan-400 cursor-pointer"
                     >
-                      <option value="newest">Sort: Newest First</option>
+                      <option value="newest">Sort: Newest</option>
                       <option value="popularity">Sort: Popularity</option>
                       <option value="price_asc">Price: Low to High</option>
                       <option value="price_desc">Price: High to Low</option>
@@ -1511,7 +1597,7 @@ function App() {
                     <button
                       type="button"
                       onClick={() => setShowFilters((prev) => !prev)}
-                      className="flex items-center gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#080d1a] hover:bg-slate-800 border text-sm sm:text-base font-black cursor-pointer"
+                      className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#080d1a] hover:bg-slate-800 border text-xs sm:text-base font-black cursor-pointer"
                       style={{ color: primaryColor, borderColor: primaryColor }}
                     >
                       <SlidersHorizontal className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -1521,7 +1607,7 @@ function App() {
                 </div>
 
                 {showFilters && (
-                  <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-[#080d1a] border border-slate-700 grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  <div className="mb-5 p-4 sm:p-5 rounded-2xl bg-[#080d1a] border border-slate-700 grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <div>
                       <label className="block text-xs sm:text-sm font-black uppercase text-slate-300 mb-2">
                         Filter by Brand
@@ -1532,7 +1618,7 @@ function App() {
                             key={b}
                             type="button"
                             onClick={() => setSelectedBrand(b)}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-black cursor-pointer ${
+                            className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-black cursor-pointer ${
                               selectedBrand === b
                                 ? 'text-slate-950'
                                 : 'bg-slate-900 text-slate-200 border border-slate-700'
@@ -1564,7 +1650,7 @@ function App() {
                 )}
 
                 {/* Category Tabs */}
-                <div className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto pb-2 mb-5" role="tablist">
+                <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-4 sm:mb-5" role="tablist">
                   {CATEGORY_VISUALS.map((cat) => {
                     const isActive = selectedCategory === cat.name;
                     return (
@@ -1573,7 +1659,7 @@ function App() {
                         role="tab"
                         aria-selected={isActive}
                         onClick={() => handleSelectCategory(cat.name, false)}
-                        className={`px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-sm sm:text-base cursor-pointer whitespace-nowrap active:scale-95 transition-all duration-150 ${
+                        className={`px-3.5 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-xs sm:text-base cursor-pointer whitespace-nowrap active:scale-95 transition-all duration-150 ${
                           isActive
                             ? 'text-slate-950 font-black shadow-lg'
                             : 'bg-[#080d1a] text-slate-100 hover:bg-slate-800 border border-slate-700 font-bold'
@@ -1591,28 +1677,36 @@ function App() {
                 </div>
 
                 {loading ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
                     {[1, 2, 3, 4].map((n) => (
                       <div
                         key={n}
-                        className="p-4 rounded-2xl bg-[#080d1a] border border-slate-800 animate-pulse"
+                        className="p-3 sm:p-4 rounded-2xl bg-[#080d1a] border border-slate-800 animate-pulse"
                       >
-                        <div className="h-48 mb-4 rounded-xl bg-slate-800" />
-                        <div className="h-6 w-3/4 mb-2 rounded bg-slate-800" />
-                        <div className="h-10 w-full mt-4 rounded bg-slate-800" />
+                        <div className="h-36 sm:h-48 mb-3 rounded-xl bg-slate-800" />
+                        <div className="h-5 w-3/4 mb-2 rounded bg-slate-800" />
+                        <div className="h-8 w-full mt-3 rounded bg-slate-800" />
                       </div>
                     ))}
                   </div>
                 ) : filteredProducts.length === 0 ? (
-                  <div className="p-10 sm:p-12 rounded-3xl bg-[#080d1a] border border-slate-800 text-center flex flex-col items-center justify-center min-h-[260px]">
-                    <PackageOpen className="w-14 h-14 sm:w-16 sm:h-16 mb-3" style={{ color: primaryColor }} />
-                    <p className="text-xl sm:text-2xl font-black text-white">No matching electronics found</p>
-                    <p className="mt-2 text-sm sm:text-lg text-slate-200">
+                  <div className="p-8 sm:p-12 rounded-3xl bg-[#080d1a] border border-slate-800 text-center flex flex-col items-center justify-center min-h-[240px]">
+                    <PackageOpen className="w-12 h-12 sm:w-16 sm:h-16 mb-3" style={{ color: primaryColor }} />
+                    <p className="text-lg sm:text-2xl font-black text-white">No matching electronics found</p>
+                    <p className="mt-1.5 text-xs sm:text-lg text-slate-300">
                       Try clearing your search filter or resetting price/brand filters.
                     </p>
+                    <button
+                      type="button"
+                      onClick={resetAllFilters}
+                      className="mt-4 px-5 py-2.5 rounded-xl text-slate-950 font-black text-sm cursor-pointer"
+                      style={{ backgroundColor: primaryColor }}
+                    >
+                      Reset All Filters
+                    </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 min-h-[320px]">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5 min-h-[300px]">
                     {filteredProducts.map((product) => (
                       <ProductCard
                         key={product._id}
@@ -1632,11 +1726,11 @@ function App() {
               {/* 5. RECENTLY VIEWED PRODUCTS */}
               {recentlyViewedProducts.length > 0 && (
                 <section className="shrink-0">
-                  <div className="flex items-center gap-3 mb-4 sm:mb-5">
-                    <Clock className="w-6 h-6 sm:w-7 sm:h-7" style={{ color: secondaryColor }} />
-                    <h2 className="text-2xl sm:text-3xl font-black text-white">Recently Viewed</h2>
+                  <div className="flex items-center gap-2.5 sm:gap-3 mb-3.5 sm:mb-5">
+                    <Clock className="w-5 h-5 sm:w-7 sm:h-7" style={{ color: secondaryColor }} />
+                    <h2 className="text-xl sm:text-3xl font-black text-white">Recently Viewed</h2>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
                     {recentlyViewedProducts.map((product) => (
                       <ProductCard
                         key={`recent-${product._id}`}
@@ -1654,36 +1748,36 @@ function App() {
               )}
 
               {/* 6. GRAB YOUR COUPONS SECTION */}
-              <section className="p-5 sm:p-8 rounded-3xl bg-[#080d1a]/95 border-2 border-slate-800 shadow-xl shrink-0">
-                <div className="flex items-center gap-3 mb-5 sm:mb-6">
-                  <Tag className="w-6 h-6 sm:w-7 sm:h-7" style={{ color: primaryColor }} />
-                  <h2 className="text-2xl sm:text-3xl font-black text-white">Grab Your Coupons</h2>
+              <section className="p-4 sm:p-8 rounded-3xl bg-[#080d1a]/95 border-2 border-slate-800 shadow-xl shrink-0">
+                <div className="flex items-center gap-2.5 sm:gap-3 mb-4 sm:mb-6">
+                  <Tag className="w-5 h-5 sm:w-7 sm:h-7" style={{ color: primaryColor }} />
+                  <h2 className="text-xl sm:text-3xl font-black text-white">Grab Your Coupons</h2>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5">
                   {DEFAULT_COUPONS.map((c) => {
                     const isCopied = copiedCode === c.code;
                     return (
                       <div
                         key={c.code}
-                        className="p-4 sm:p-5 rounded-2xl bg-[#04070f] border-2 border-dashed flex items-center justify-between gap-3 transform-gpu transition-transform duration-150 hover:-translate-y-1"
+                        className="p-3.5 sm:p-5 rounded-2xl bg-[#04070f] border-2 border-dashed flex items-center justify-between gap-3 transform-gpu transition-transform duration-150 hover:-translate-y-1"
                         style={{ borderColor: primaryColor }}
                       >
                         <div>
                           <span
-                            className="px-3 py-1 rounded-md bg-white/10 text-sm sm:text-base font-black inline-block mb-1.5 sm:mb-2"
+                            className="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-md bg-white/10 text-xs sm:text-base font-black inline-block mb-1 sm:mb-2"
                             style={{ color: primaryColor }}
                           >
                             {c.code}
                           </span>
-                          <div className="text-xl sm:text-2xl font-black text-white">{c.title}</div>
-                          <div className="text-sm sm:text-base font-bold text-slate-200 mt-0.5">{c.desc}</div>
+                          <div className="text-lg sm:text-2xl font-black text-white">{c.title}</div>
+                          <div className="text-xs sm:text-base font-bold text-slate-300 mt-0.5">{c.desc}</div>
                         </div>
 
                         <button
                           type="button"
                           onClick={() => handleCopyCoupon(c)}
-                          className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer shrink-0 active:scale-95 transition-all"
+                          className="px-3.5 sm:px-5 py-2 sm:py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border text-xs sm:text-base font-black flex items-center gap-1.5 sm:gap-2 cursor-pointer shrink-0 active:scale-95 transition-all"
                           style={{ color: primaryColor, borderColor: primaryColor }}
                         >
                           {isCopied ? (
@@ -1703,20 +1797,20 @@ function App() {
               </section>
 
               {/* 7. FOOTER WITH CMS POLICY LINKS & SUPPORT */}
-              <footer className="mt-2 py-6 sm:py-8 px-5 sm:px-6 rounded-3xl bg-[#050914]/95 border border-slate-800 text-slate-200 shrink-0">
+              <footer className="mt-2 py-5 sm:py-8 px-4 sm:px-6 rounded-3xl bg-[#050914]/95 border border-slate-800 text-slate-200 shrink-0">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pb-6 border-b border-slate-800">
                   <div>
-                    <span className="text-2xl sm:text-3xl font-black tracking-wider block" style={{ color: primaryColor }}>
+                    <span className="text-xl sm:text-3xl font-black tracking-wider block" style={{ color: primaryColor }}>
                       LORNEX.
                     </span>
-                    <p className="mt-2 text-sm sm:text-base text-slate-300 font-medium">
+                    <p className="mt-2 text-xs sm:text-base text-slate-300 font-medium">
                       Flagship Electronics, Smart Watches & Next-Gen Tech Accessories with 1-Year Official Warranty.
                     </p>
                   </div>
 
                   <div>
-                    <h4 className="text-base sm:text-lg font-black text-white mb-3">Policies & Info</h4>
-                    <div className="flex flex-wrap gap-2.5 sm:gap-3 text-xs sm:text-sm font-bold">
+                    <h4 className="text-sm sm:text-lg font-black text-white mb-2.5 sm:mb-3">Policies & Info</h4>
+                    <div className="flex flex-wrap gap-2 sm:gap-3 text-xs sm:text-sm font-bold">
                       {[
                         { label: 'About Us', key: 'aboutUs' },
                         { label: 'Privacy Policy', key: 'privacyPolicy' },
@@ -1735,7 +1829,7 @@ function App() {
                                 'LORNEX Official Policy — 100% Genuine Products & Fast Support.',
                             })
                           }
-                          className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 cursor-pointer"
                         >
                           {item.label}
                         </button>
@@ -1744,26 +1838,26 @@ function App() {
                   </div>
 
                   <div>
-                    <h4 className="text-base sm:text-lg font-black text-white mb-3">Customer Support</h4>
-                    <div className="flex flex-wrap gap-2.5 sm:gap-3">
+                    <h4 className="text-sm sm:text-lg font-black text-white mb-2.5 sm:mb-3">Customer Support</h4>
+                    <div className="flex flex-wrap gap-2 sm:gap-3">
                       <a
                         href={`https://wa.me/${whatsappNumber.replace(/[^0-9]/g, '')}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500 text-emerald-300 font-bold text-xs sm:text-sm"
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500 text-emerald-300 font-bold text-xs sm:text-sm"
                       >
-                        <MessageCircle className="w-4 h-4" /> WhatsApp Support
+                        <MessageCircle className="w-4 h-4" /> WhatsApp
                       </a>
                       <a
                         href={`tel:${callNumber}`}
-                        className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-cyan-600/20 border border-cyan-500 text-cyan-300 font-bold text-xs sm:text-sm"
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-600/20 border border-cyan-500 text-cyan-300 font-bold text-xs sm:text-sm"
                       >
-                        <Phone className="w-4 h-4" /> Call Support
+                        <Phone className="w-4 h-4" /> Call
                       </a>
                       <button
                         type="button"
                         onClick={() => setSupportOpen(true)}
-                        className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-purple-600/20 border border-purple-500 text-purple-300 font-bold text-xs sm:text-sm cursor-pointer"
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-600/20 border border-purple-500 text-purple-300 font-bold text-xs sm:text-sm cursor-pointer"
                       >
                         <HelpCircle className="w-4 h-4" /> Raise Ticket
                       </button>
@@ -1771,7 +1865,7 @@ function App() {
                   </div>
                 </div>
 
-                <div className="pt-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-base font-extrabold">
+                <div className="pt-4 sm:pt-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-base font-extrabold">
                   <span className="text-slate-400">© {new Date().getFullYear()} LORNEX Technologies. All rights reserved.</span>
                   <div className="flex items-center gap-4 sm:gap-6">
                     <span className="flex items-center gap-1.5 text-white">
@@ -1786,6 +1880,24 @@ function App() {
             </main>
           </div>
 
+          {/* FLOATING BACK TO TOP BUTTON */}
+          <AnimatePresence>
+            {showScrollTop && (
+              <motion.button
+                initial={{ opacity: 0, scale: 0.7 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.7 }}
+                type="button"
+                onClick={scrollToTop}
+                aria-label="Back to top"
+                className="fixed bottom-20 lg:bottom-8 right-4 sm:right-8 z-30 w-11 h-11 rounded-full bg-[#0b1326]/95 border-2 shadow-xl flex items-center justify-center cursor-pointer active:scale-90"
+                style={{ borderColor: primaryColor, color: primaryColor }}
+              >
+                <ArrowUp className="w-5 h-5 stroke-[2.5]" />
+              </motion.button>
+            )}
+          </AnimatePresence>
+
           {/* MOBILE BOTTOM NAVIGATION BAR */}
           <nav
             aria-label="Mobile Navigation"
@@ -1794,7 +1906,7 @@ function App() {
             <button
               type="button"
               onClick={scrollToTop}
-              className="flex flex-col items-center gap-1 px-3 py-1 text-xs font-bold text-slate-200 active:scale-90 transition-transform"
+              className="flex flex-col items-center gap-1 px-3 py-1 text-[11px] font-bold text-slate-200 active:scale-90 transition-transform"
               style={{ color: selectedCategory === 'All' ? primaryColor : undefined }}
             >
               <Home className="w-5 h-5" />
@@ -1804,7 +1916,7 @@ function App() {
             <button
               type="button"
               onClick={() => handleSelectCategory('All', true)}
-              className="flex flex-col items-center gap-1 px-3 py-1 text-xs font-bold text-slate-200 active:scale-90 transition-transform"
+              className="flex flex-col items-center gap-1 px-3 py-1 text-[11px] font-bold text-slate-200 active:scale-90 transition-transform"
             >
               <Cpu className="w-5 h-5" />
               <span>Catalog</span>
@@ -1813,7 +1925,7 @@ function App() {
             <button
               type="button"
               onClick={() => setWishlistOpen(true)}
-              className="relative flex flex-col items-center gap-1 px-3 py-1 text-xs font-bold text-slate-200 active:scale-90 transition-transform"
+              className="relative flex flex-col items-center gap-1 px-3 py-1 text-[11px] font-bold text-slate-200 active:scale-90 transition-transform"
             >
               <Heart className={`w-5 h-5 ${wishlist.length > 0 ? 'text-pink-400 fill-pink-400' : ''}`} />
               <span>Wishlist</span>
@@ -1822,7 +1934,7 @@ function App() {
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className="relative flex flex-col items-center gap-1 px-3 py-1 text-xs font-bold text-slate-200 active:scale-90 transition-transform"
+              className="relative flex flex-col items-center gap-1 px-3 py-1 text-[11px] font-bold text-slate-200 active:scale-90 transition-transform"
             >
               <ShoppingCart className="w-5 h-5" style={{ color: primaryColor }} />
               <span>Cart ({totalItems})</span>
@@ -1831,7 +1943,7 @@ function App() {
             <button
               type="button"
               onClick={() => (user ? setProfileOpen(true) : setShowAuth(true))}
-              className="flex flex-col items-center gap-1 px-3 py-1 text-xs font-bold text-slate-200 active:scale-90 transition-transform"
+              className="flex flex-col items-center gap-1 px-3 py-1 text-[11px] font-bold text-slate-200 active:scale-90 transition-transform"
             >
               <User className="w-5 h-5" />
               <span>{user ? 'Account' : 'Sign In'}</span>
@@ -1853,9 +1965,9 @@ function App() {
                   initial={{ x: '100%' }}
                   animate={{ x: 0 }}
                   exit={{ x: '100%' }}
-                  transition={{ duration: 0.25 }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 32 }}
                   aria-label="Shopping Cart Drawer"
-                  className="fixed top-0 right-0 bottom-0 w-full max-w-md z-50 flex flex-col bg-[#080d1a] border-l-2 shadow-2xl text-white"
+                  className="fixed top-0 right-0 bottom-0 w-full max-w-md z-50 flex flex-col bg-[#080d1a] border-l-2 shadow-2xl text-white transform-gpu"
                   style={{ borderColor: primaryColor }}
                 >
                   <div className="p-5 flex items-center justify-between border-b border-slate-800">
@@ -2038,7 +2150,8 @@ function App() {
                   initial={{ x: '100%' }}
                   animate={{ x: 0 }}
                   exit={{ x: '100%' }}
-                  className="fixed top-0 right-0 bottom-0 w-full max-w-md z-50 flex flex-col bg-[#080d1a] border-l-2 border-pink-500 shadow-2xl text-white"
+                  transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+                  className="fixed top-0 right-0 bottom-0 w-full max-w-md z-50 flex flex-col bg-[#080d1a] border-l-2 border-pink-500 shadow-2xl text-white transform-gpu"
                 >
                   <div className="p-5 flex items-center justify-between border-b border-slate-800">
                     <div className="flex items-center gap-3">
