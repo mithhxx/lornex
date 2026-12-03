@@ -12,8 +12,20 @@ const { StoreConfig, Category, Banner, SupportTicket } = require('./models/Store
 
 const app = express();
 
+// CORS Configuration (Netlify & Localhost)
+const corsOptions = {
+  origin: [
+    'http://localhost:5173',
+    'https://lornex.netlify.app'
+  ],
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+};
+
 // Middlewares
-app.use(cors());
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
