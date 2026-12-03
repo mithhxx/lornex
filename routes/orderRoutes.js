@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Order = require('../models/Order');
-const product = require('../models/product');
+const Product = require('../models/product');
 const User = require('../models/user');
 
 // 1. പുതിയ ഓർഡർ സേവ് ചെയ്യാൻ & Stock/Invoice അപ്‌ഡേറ്റ് ചെയ്യാൻ (POST /api/orders)
