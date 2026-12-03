@@ -8,7 +8,7 @@ import {
   Smartphone, Tablet, Monitor, Sparkles, Gift, HelpCircle, Send
 } from 'lucide-react';
 
-const API_BASE = 'http://localhost:5000/api';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://lorn-m6c2.onrender.com';
 
 const SIDEBAR_MODULES = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },

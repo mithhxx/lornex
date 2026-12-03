@@ -19,7 +19,7 @@ import {
   KeyRound
 } from 'lucide-react';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:5000';
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://lorn-m6c2.onrender.com';
 
 const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
   const [authMode, setAuthMode] = useState('email'); // 'email' | 'mobile' | 'forgot'
