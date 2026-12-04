@@ -14,7 +14,8 @@ import {
   Check,
   MapPin,
   Share2,
-  Send
+  Send,
+  AlertTriangle
 } from 'lucide-react';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'https://lorn-m6c2.onrender.com';
@@ -62,6 +63,20 @@ const ProductDetailsModal = memo(
       }
     }, [isOpen, product]);
 
+    // Escape key to close & lock background scroll
+    useEffect(() => {
+      if (!isOpen) return;
+      const handleKeyDown = (e) => {
+        if (e.key === 'Escape') onClose();
+      };
+      document.addEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.removeEventListener('keydown', handleKeyDown);
+        document.body.style.overflow = '';
+      };
+    }, [isOpen, onClose]);
+
     if (!product) return null;
 
     const gallery =
@@ -72,7 +87,10 @@ const ProductDetailsModal = memo(
     const oldPrice = product.originalPrice || Math.round(product.price * 1.35);
     const discountPercent =
       oldPrice > product.price ? Math.round(((oldPrice - product.price) / oldPrice) * 100) : 26;
-    const inStock = product.countInStock === undefined ? true : product.countInStock > 0;
+    const maxStock = product.countInStock !== undefined ? product.countInStock : 99;
+    const inStock = maxStock > 0;
+    const isLowStock = inStock && product.countInStock !== undefined && product.countInStock <= 5;
+    const totalPrice = product.price * qty;
 
     const variantPayload = {
       selectedColour,
@@ -81,6 +99,7 @@ const ProductDetailsModal = memo(
     };
 
     const handleAdd = () => {
+      if (!inStock) return;
       for (let i = 0; i < qty; i++) {
         onAddToCart(product, variantPayload);
       }
@@ -190,11 +209,14 @@ const ProductDetailsModal = memo(
               <div className="grid grid-cols-1 md:grid-cols-12">
                 {/* Left Product Image Gallery Section */}
                 <div className="md:col-span-6 relative bg-slate-950 p-6 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-white/10">
-                  <div className="relative w-full aspect-square max-h-[360px] rounded-2xl overflow-hidden bg-slate-900 border border-white/10">
+                  <div className="relative w-full aspect-square max-h-[360px] rounded-2xl overflow-hidden bg-slate-900 border border-white/10 group">
                     <img
                       src={resolveImageUrl(gallery[activeImgIdx] || product.image)}
                       alt={product.name}
-                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        e.currentTarget.style.opacity = '0.3';
+                      }}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                     <span className="absolute top-3 left-3 px-3 py-1 rounded-lg bg-gradient-to-r from-cyan-500 to-purple-600 text-white text-xs font-bold uppercase shadow">
                       {product.category}
@@ -209,8 +231,8 @@ const ProductDetailsModal = memo(
                           key={idx}
                           type="button"
                           onClick={() => setActiveImgIdx(idx)}
-                          className={`w-16 h-16 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
-                            activeImgIdx === idx ? 'border-cyan-400 scale-105' : 'border-slate-800 opacity-60'
+                          className={`w-16 h-16 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${
+                            activeImgIdx === idx ? 'border-cyan-400 scale-105' : 'border-slate-800 opacity-60 hover:opacity-100'
                           }`}
                         >
                           <img src={resolveImageUrl(img)} alt="" className="w-full h-full object-cover" />
@@ -247,7 +269,7 @@ const ProductDetailsModal = memo(
                       <button
                         type="submit"
                         disabled={submittingReview}
-                        className="px-3 py-2 rounded-xl bg-cyan-500 text-slate-950 font-black text-xs cursor-pointer"
+                        className="px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-50"
                       >
                         <Send className="w-4 h-4" />
                       </button>
@@ -295,6 +317,14 @@ const ProductDetailsModal = memo(
                       </span>
                     </div>
 
+                    {/* Low Stock Alert */}
+                    {isLowStock && (
+                      <div className="mb-3 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-bold flex items-center gap-1.5 animate-pulse">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>Hurry! Only {product.countInStock} left in stock.</span>
+                      </div>
+                    )}
+
                     {/* Title & Brand */}
                     {product.brand && (
                       <span className="text-xs font-black uppercase tracking-widest text-purple-400">
@@ -323,7 +353,9 @@ const ProductDetailsModal = memo(
                       <div className="mt-4 space-y-3 pb-4 border-b border-white/10">
                         {product.colours?.length > 0 && (
                           <div>
-                            <span className="text-xs font-bold text-slate-400 block mb-1.5">Colour: <strong className="text-white">{selectedColour}</strong></span>
+                            <span className="text-xs font-bold text-slate-400 block mb-1.5">
+                              Colour: <strong className="text-white">{selectedColour}</strong>
+                            </span>
                             <div className="flex flex-wrap gap-2">
                               {product.colours.map((c) => (
                                 <button
@@ -331,7 +363,9 @@ const ProductDetailsModal = memo(
                                   type="button"
                                   onClick={() => setSelectedColour(c)}
                                   className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
-                                    selectedColour === c ? 'border-cyan-400 bg-cyan-500/20 text-cyan-300' : 'border-slate-700 text-slate-300'
+                                    selectedColour === c
+                                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-300'
+                                      : 'border-slate-700 text-slate-300'
                                   }`}
                                 >
                                   {c}
@@ -343,7 +377,9 @@ const ProductDetailsModal = memo(
 
                         {product.sizes?.length > 0 && (
                           <div>
-                            <span className="text-xs font-bold text-slate-400 block mb-1.5">Size: <strong className="text-white">{selectedSize}</strong></span>
+                            <span className="text-xs font-bold text-slate-400 block mb-1.5">
+                              Size: <strong className="text-white">{selectedSize}</strong>
+                            </span>
                             <div className="flex flex-wrap gap-2">
                               {product.sizes.map((sz) => (
                                 <button
@@ -351,7 +387,9 @@ const ProductDetailsModal = memo(
                                   type="button"
                                   onClick={() => setSelectedSize(sz)}
                                   className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
-                                    selectedSize === sz ? 'border-purple-400 bg-purple-500/20 text-purple-300' : 'border-slate-700 text-slate-300'
+                                    selectedSize === sz
+                                      ? 'border-purple-400 bg-purple-500/20 text-purple-300'
+                                      : 'border-slate-700 text-slate-300'
                                   }`}
                                 >
                                   {sz}
@@ -363,7 +401,9 @@ const ProductDetailsModal = memo(
 
                         {product.storageOptions?.length > 0 && (
                           <div>
-                            <span className="text-xs font-bold text-slate-400 block mb-1.5">Storage / RAM: <strong className="text-white">{selectedStorage}</strong></span>
+                            <span className="text-xs font-bold text-slate-400 block mb-1.5">
+                              Storage / RAM: <strong className="text-white">{selectedStorage}</strong>
+                            </span>
                             <div className="flex flex-wrap gap-2">
                               {product.storageOptions.map((st) => (
                                 <button
@@ -371,7 +411,9 @@ const ProductDetailsModal = memo(
                                   type="button"
                                   onClick={() => setSelectedStorage(st)}
                                   className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
-                                    selectedStorage === st ? 'border-cyan-400 bg-cyan-500/20 text-cyan-300' : 'border-slate-700 text-slate-300'
+                                    selectedStorage === st
+                                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-300'
+                                      : 'border-slate-700 text-slate-300'
                                   }`}
                                 >
                                   {st}
@@ -403,14 +445,18 @@ const ProductDetailsModal = memo(
                         />
                         <button
                           type="submit"
-                          disabled={checkingPin}
-                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-black text-cyan-300 cursor-pointer"
+                          disabled={checkingPin || pincode.length < 6}
+                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-black text-cyan-300 cursor-pointer disabled:opacity-40"
                         >
                           {checkingPin ? '...' : 'Check'}
                         </button>
                       </form>
                       {pincodeStatus && (
-                        <p className={`mt-1.5 text-xs font-bold ${pincodeStatus.available ? 'text-emerald-400' : 'text-red-400'}`}>
+                        <p
+                          className={`mt-1.5 text-xs font-bold ${
+                            pincodeStatus.available ? 'text-emerald-400' : 'text-red-400'
+                          }`}
+                        >
                           {pincodeStatus.message}
                         </p>
                       )}
@@ -436,8 +482,9 @@ const ProductDetailsModal = memo(
                       <div className="flex items-center gap-3 bg-slate-950 px-3 py-1.5 rounded-xl border border-white/15">
                         <button
                           type="button"
+                          disabled={qty <= 1}
                           onClick={() => setQty((q) => Math.max(1, q - 1))}
-                          className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer active:scale-90"
+                          className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer active:scale-90 disabled:opacity-30"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
@@ -446,8 +493,9 @@ const ProductDetailsModal = memo(
                         </span>
                         <button
                           type="button"
-                          onClick={() => setQty((q) => q + 1)}
-                          className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer active:scale-90"
+                          disabled={!inStock || qty >= maxStock}
+                          onClick={() => setQty((q) => Math.min(maxStock, q + 1))}
+                          className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer active:scale-90 disabled:opacity-30"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -483,7 +531,9 @@ const ProductDetailsModal = memo(
                         className="flex-1 py-3.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-500 to-purple-600 hover:brightness-110 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-all shadow-[0_0_25px_rgba(6,182,212,0.45)] disabled:opacity-40"
                       >
                         <Zap className="w-4 h-4 fill-current" />
-                        <span>Buy Now</span>
+                        <span>
+                          Buy Now{qty > 1 ? ` · ₹${totalPrice.toLocaleString('en-IN')}` : ''}
+                        </span>
                       </button>
 
                       <button
