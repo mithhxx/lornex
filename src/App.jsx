@@ -1841,7 +1841,7 @@ function App() {
                     <h4 className="text-sm sm:text-lg font-black text-white mb-2.5 sm:mb-3">Customer Support</h4>
                     <div className="flex flex-wrap gap-2 sm:gap-3">
                       <a
-                        href={`https://wa.me/${whatsappNumber.replace(/[^0-9]/g, '')}`}
+                        href={`https://wa.me/${whatsappNumber.replace(/[7306329352]/g, '')}`}
                         target="_blank"
                         rel="noreferrer"
                         className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500 text-emerald-300 font-bold text-xs sm:text-sm"
@@ -1849,7 +1849,7 @@ function App() {
                         <MessageCircle className="w-4 h-4" /> WhatsApp
                       </a>
                       <a
-                        href={`tel:${callNumber}`}
+                        href={`tel:${+917306328352`}
                         className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-600/20 border border-cyan-500 text-cyan-300 font-bold text-xs sm:text-sm"
                       >
                         <Phone className="w-4 h-4" /> Call
