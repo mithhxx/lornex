@@ -1849,7 +1849,7 @@ function App() {
                         <MessageCircle className="w-4 h-4" /> WhatsApp
                       </a>
                       <a
-                        href={`tel:${+917306328352`}
+                        href={`tel:${"+917306328352`}
                         className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-600/20 border border-cyan-500 text-cyan-300 font-bold text-xs sm:text-sm"
                       >
                         <Phone className="w-4 h-4" /> Call
