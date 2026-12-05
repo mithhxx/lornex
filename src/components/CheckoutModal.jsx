@@ -56,7 +56,7 @@ const PAYMENT_METHODS = [
   {
     id: 'cod',
     title: 'Cash on Delivery (COD)',
-    subtitle: 'Pay in cash or UPI when your parcel arrives',
+    subtitle: 'Pay advance online & remaining in cash/UPI on delivery',
     icon: Banknote,
     badge: 'POPULAR',
   },
@@ -104,7 +104,6 @@ const CheckoutModal = memo(
       if (isOpen) {
         if (user?.name && !fullName) setFullName(user.name);
         if (user?.mobile && !phone) setPhone(user.mobile);
-        // Auto-fill default saved address if available
         const defAddr = user?.addresses?.find((a) => a.isDefault) || user?.addresses?.[0];
         if (defAddr && !address) {
           setFullName(defAddr.fullName || user?.name || '');
@@ -131,6 +130,14 @@ const CheckoutModal = memo(
     const taxAmount = Math.round((totalAmount * gstPercent) / 100);
 
     const grandTotal = Math.max(0, totalAmount + deliveryCharge + taxAmount - giftCardDiscount);
+
+    // COD Advance Calculation
+    const codAdvancePercent = storeConfig?.shipping?.codAdvancePercent ?? 20;
+    const codAdvanceAmount =
+      paymentMethod === 'cod' && codAdvancePercent > 0
+        ? Math.round((grandTotal * codAdvancePercent) / 100)
+        : 0;
+    const codRemainingAmount = grandTotal - codAdvanceAmount;
 
     const handleSelectSavedAddress = (addr) => {
       setFullName(addr.fullName || fullName);
@@ -330,7 +337,6 @@ const CheckoutModal = memo(
               </div>
 
               {orderConfirmed ? (
-                /* ORDER RECEIPT & INVOICE VIEW */
                 <div className="p-6 sm:p-10 text-center max-w-2xl mx-auto">
                   <div className="w-20 h-20 mx-auto mb-5 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center shadow-[0_0_30px_rgba(16,185,129,0.5)]">
                     <CheckCircle2 className="w-11 h-11 stroke-[2.5]" />
@@ -347,7 +353,6 @@ const CheckoutModal = memo(
                     Your LORNEX electronics order has been confirmed and queued for express dispatch.
                   </p>
 
-                  {/* Order Receipt Card */}
                   <div className="mt-7 p-6 rounded-2xl bg-[#04070f] border-2 border-slate-800 text-left space-y-4">
                     <div className="flex items-center justify-between pb-3 border-b border-slate-800">
                       <span className="text-sm font-bold text-slate-400 flex items-center gap-1.5">
@@ -400,9 +405,7 @@ const CheckoutModal = memo(
                   </div>
                 </div>
               ) : (
-                /* ADDRESS + PAYMENT + SUMMARY FORM */
                 <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 lg:grid-cols-12">
-                  {/* Left Column */}
                   <div className="lg:col-span-7 p-6 sm:p-8 space-y-7 border-b lg:border-b-0 lg:border-r border-slate-800">
                     {formError && (
                       <div
@@ -423,7 +426,6 @@ const CheckoutModal = memo(
                           <h3 className="text-xl font-black text-white">Delivery Address</h3>
                         </div>
 
-                        {/* Quick Saved Addresses Selector */}
                         {user?.addresses?.length > 0 && (
                           <div className="flex gap-1.5">
                             {user.addresses.map((addr, i) => (
@@ -629,6 +631,17 @@ const CheckoutModal = memo(
                                   </select>
                                 </div>
                               )}
+
+                              {isSelected && method.id === 'cod' && codAdvancePercent > 0 && (
+                                <div className="mt-4 pt-3 border-t border-slate-700/80 text-xs sm:text-sm space-y-1">
+                                  <p className="text-amber-300 font-bold">
+                                    COD Advance ({codAdvancePercent}%): ₹{codAdvanceAmount.toLocaleString('en-IN')}
+                                  </p>
+                                  <p className="text-slate-300">
+                                    Payable on Delivery: ₹{codRemainingAmount.toLocaleString('en-IN')}
+                                  </p>
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -668,7 +681,6 @@ const CheckoutModal = memo(
                         ))}
                       </div>
 
-                      {/* Gift Card Redeem Box */}
                       <div className="mt-4 pt-4 border-t border-slate-800">
                         <div className="flex gap-2">
                           <div className="relative flex-1">
@@ -696,7 +708,6 @@ const CheckoutModal = memo(
                         )}
                       </div>
 
-                      {/* Price Breakdown */}
                       <div className="mt-5 pt-4 border-t border-slate-800 space-y-2.5 text-base">
                         <div className="flex justify-between text-slate-300 font-semibold">
                           <span>Items Subtotal</span>
@@ -753,7 +764,11 @@ const CheckoutModal = memo(
                           </>
                         ) : (
                           <>
-                            <span>Confirm & Pay ₹{grandTotal.toLocaleString('en-IN')}</span>
+                            <span>
+                              {paymentMethod === 'cod' && codAdvanceAmount > 0
+                                ? `Pay Advance ₹${codAdvanceAmount.toLocaleString('en-IN')}`
+                                : `Confirm & Pay ₹${grandTotal.toLocaleString('en-IN')}`}
+                            </span>
                             <ArrowRight className="w-5 h-5 stroke-[2.5]" />
                           </>
                         )}
