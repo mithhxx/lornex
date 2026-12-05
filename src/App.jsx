@@ -51,6 +51,7 @@ import {
 } from 'lucide-react';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'https://lorn-m6c2.onrender.com';
+
 const DEFAULT_PRODUCTS = [
   {
     _id: 'lornex-1',
@@ -430,7 +431,7 @@ function App() {
 
   const googleClientId =
     import.meta.env.VITE_GOOGLE_CLIENT_ID ||
-    '1065874219023-lornexfallbackclientid.apps.googleusercontent.com';
+    '420787093514-nia5gokml7gmd1gk3e47sf9hgebbvq0o.apps.googleusercontent.com';
 
   // Persist Cart & Wishlist locally
   useEffect(() => {
@@ -453,9 +454,9 @@ function App() {
   const fetchStoreData = useCallback(async () => {
     try {
       const [prodRes, homeRes, configRes] = await Promise.allSettled([
-        axios.get(`${API_BASE}/api/products`, { timeout: 4000 }),
-        axios.get(`${API_BASE}/api/store/home-data`, { timeout: 4000 }),
-        axios.get(`${API_BASE}/api/store/config`, { timeout: 4000 }),
+        axios.get(`${API_BASE}/api/products`, { timeout: 5000 }),
+        axios.get(`${API_BASE}/api/store/home-data`, { timeout: 5000 }),
+        axios.get(`${API_BASE}/api/store/config`, { timeout: 5000 }),
       ]);
 
       if (prodRes.status === 'fulfilled') {
@@ -1748,53 +1749,55 @@ function App() {
               )}
 
               {/* 6. GRAB YOUR COUPONS SECTION */}
-              <section className="p-4 sm:p-8 rounded-3xl bg-[#080d1a]/95 border-2 border-slate-800 shadow-xl shrink-0">
-                <div className="flex items-center gap-2.5 sm:gap-3 mb-4 sm:mb-6">
-                  <Tag className="w-5 h-5 sm:w-7 sm:h-7" style={{ color: primaryColor }} />
-                  <h2 className="text-xl sm:text-3xl font-black text-white">Grab Your Coupons</h2>
-                </div>
+              {storeConfig?.showCoupons !== false && (
+                <section className="p-4 sm:p-8 rounded-3xl bg-[#080d1a]/95 border-2 border-slate-800 shadow-xl shrink-0">
+                  <div className="flex items-center gap-2.5 sm:gap-3 mb-4 sm:mb-6">
+                    <Tag className="w-5 h-5 sm:w-7 sm:h-7" style={{ color: primaryColor }} />
+                    <h2 className="text-xl sm:text-3xl font-black text-white">Grab Your Coupons</h2>
+                  </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5">
-                  {DEFAULT_COUPONS.map((c) => {
-                    const isCopied = copiedCode === c.code;
-                    return (
-                      <div
-                        key={c.code}
-                        className="p-3.5 sm:p-5 rounded-2xl bg-[#04070f] border-2 border-dashed flex items-center justify-between gap-3 transform-gpu transition-transform duration-150 hover:-translate-y-1"
-                        style={{ borderColor: primaryColor }}
-                      >
-                        <div>
-                          <span
-                            className="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-md bg-white/10 text-xs sm:text-base font-black inline-block mb-1 sm:mb-2"
-                            style={{ color: primaryColor }}
-                          >
-                            {c.code}
-                          </span>
-                          <div className="text-lg sm:text-2xl font-black text-white">{c.title}</div>
-                          <div className="text-xs sm:text-base font-bold text-slate-300 mt-0.5">{c.desc}</div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleCopyCoupon(c)}
-                          className="px-3.5 sm:px-5 py-2 sm:py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border text-xs sm:text-base font-black flex items-center gap-1.5 sm:gap-2 cursor-pointer shrink-0 active:scale-95 transition-all"
-                          style={{ color: primaryColor, borderColor: primaryColor }}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5">
+                    {DEFAULT_COUPONS.map((c) => {
+                      const isCopied = copiedCode === c.code;
+                      return (
+                        <div
+                          key={c.code}
+                          className="p-3.5 sm:p-5 rounded-2xl bg-[#04070f] border-2 border-dashed flex items-center justify-between gap-3 transform-gpu transition-transform duration-150 hover:-translate-y-1"
+                          style={{ borderColor: primaryColor }}
                         >
-                          {isCopied ? (
-                            <>
-                              <Check className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" /> Applied
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-4 h-4 sm:w-5 sm:h-5" /> Apply
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
+                          <div>
+                            <span
+                              className="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-md bg-white/10 text-xs sm:text-base font-black inline-block mb-1 sm:mb-2"
+                              style={{ color: primaryColor }}
+                            >
+                              {c.code}
+                            </span>
+                            <div className="text-lg sm:text-2xl font-black text-white">{c.title}</div>
+                            <div className="text-xs sm:text-base font-bold text-slate-300 mt-0.5">{c.desc}</div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleCopyCoupon(c)}
+                            className="px-3.5 sm:px-5 py-2 sm:py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border text-xs sm:text-base font-black flex items-center gap-1.5 sm:gap-2 cursor-pointer shrink-0 active:scale-95 transition-all"
+                            style={{ color: primaryColor, borderColor: primaryColor }}
+                          >
+                            {isCopied ? (
+                              <>
+                                <Check className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" /> Applied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-4 h-4 sm:w-5 sm:h-5" /> Apply
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
 
               {/* 7. FOOTER WITH CMS POLICY LINKS & SUPPORT */}
               <footer className="mt-2 py-5 sm:py-8 px-4 sm:px-6 rounded-3xl bg-[#050914]/95 border border-slate-800 text-slate-200 shrink-0">
@@ -1841,7 +1844,7 @@ function App() {
                     <h4 className="text-sm sm:text-lg font-black text-white mb-2.5 sm:mb-3">Customer Support</h4>
                     <div className="flex flex-wrap gap-2 sm:gap-3">
                       <a
-                        href={`https://wa.me/${whatsappNumber.replace(/[7306329352]/g, '')}`}
+                        href={`https://wa.me/${whatsappNumber.replace(/[^0-9]/g, '')}`}
                         target="_blank"
                         rel="noreferrer"
                         className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500 text-emerald-300 font-bold text-xs sm:text-sm"
@@ -1849,7 +1852,7 @@ function App() {
                         <MessageCircle className="w-4 h-4" /> WhatsApp
                       </a>
                       <a
-                        href={`tel:${"+917306328352`}
+                        href={`tel:${callNumber}`}
                         className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-600/20 border border-cyan-500 text-cyan-300 font-bold text-xs sm:text-sm"
                       >
                         <Phone className="w-4 h-4" /> Call
