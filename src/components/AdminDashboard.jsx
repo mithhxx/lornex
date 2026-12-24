@@ -1,14 +1,15 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  LayoutDashboard, Package, Layers, ShoppingBag, Users,
-  CreditCard, AlertTriangle, Ticket, MonitorPlay, LayoutTemplate, Palette,
-  Truck, Percent, Star, BarChart3, Bell, FileText, Settings, Search, Plus,
-  Edit3, Trash2, Upload, Printer, Download,
-  ArrowUp, ArrowDown, GripVertical, LogOut, RefreshCw, Menu, X,
-  Smartphone, Tablet, Monitor, Sparkles, Gift, HelpCircle, Send
+  LayoutDashboard, Package, Layers, ShoppingBag, Users, CreditCard,
+  AlertTriangle, Ticket, MonitorPlay, LayoutTemplate, Palette, Truck,
+  Percent, Star, BarChart3, Bell, FileText, Settings, Search, Plus,
+  Edit3, Trash2, Upload, Download, ArrowUp, ArrowDown, GripVertical,
+  LogOut, RefreshCw, Menu, X, Sparkles, Gift, HelpCircle
 } from 'lucide-react';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://lorn-m6c2.onrender.com';
+const API_BASE = (
+  import.meta.env.VITE_API_BASE || 'https://lorn-m6c2.onrender.com'
+).replace(/\/$/, '');
 
 const SIDEBAR_MODULES = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -33,13 +34,71 @@ const SIDEBAR_MODULES = [
   { id: 'settings', label: 'Admin & Security', icon: Settings },
 ];
 
+const EMPTY_PRODUCT = {
+  name: '',
+  brand: 'Lornex',
+  sku: '',
+  description: '',
+  price: '',
+  discountPrice: '',
+  category: '',
+  subcategory: '',
+  sizes: '',
+  colors: '',
+  stock: 10,
+  status: 'Active',
+  isFeatured: false,
+  isBestSeller: false,
+  isNewArrival: true,
+  images: [],
+  mainImage: '',
+  videoUrl: '',
+};
+
+const ENDPOINTS = {
+  products: '/api/admin/products',
+  categories: '/api/admin/categories',
+  orders: '/api/orders',
+  customers: '/api/admin/users',
+  coupons: '/api/admin/coupons',
+  giftcards: '/api/admin/giftcards',
+  support: '/api/admin/support',
+  banners: '/api/admin/banners',
+  reviews: '/api/admin/reviews',
+  config: '/api/admin/config',
+};
+
+function normalizeList(data, key) {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== 'object') return [];
+  if (Array.isArray(data[key])) return data[key];
+  if (Array.isArray(data.data)) return data.data;
+  if (Array.isArray(data.results)) return data.results;
+  return [];
+}
+
+function money(value) {
+  const amount = Number(value);
+  return `₹${(Number.isFinite(amount) ? amount : 0).toLocaleString('en-IN')}`;
+}
+
+function displayValue(value) {
+  if (value == null || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (Array.isArray(value)) return value.join(', ') || '—';
+  if (typeof value === 'object') return value.name || value.email || value._id || '—';
+  return String(value);
+}
+
 export default function AdminDashboard() {
   const [isAuthenticated, setIsAuthenticated] = useState(
-    () => localStorage.getItem('lornex_admin_auth') === 'true'
+    () => typeof window !== 'undefined' &&
+      window.localStorage.getItem('lornex_admin_auth') === 'true'
   );
   const [loginEmail, setLoginEmail] = useState('admin@lornex.in');
-  const [loginPass, setLoginPass] = useState('lornex2026');
+  const [loginPass, setLoginPass] = useState('');
   const [authError, setAuthError] = useState('');
+
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -59,604 +118,1166 @@ export default function AdminDashboard() {
 
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
-  const [selectedProductIds, setSelectedProductIds] = useState([]);
-  const [categoryFilter, setCategoryFilter] = useState('ALL');
-  const [zoomImage, setZoomImage] = useState(null);
-  const [imageUrlInput, setImageUrlInput] = useState('');
-
-  const [productForm, setProductForm] = useState({
-    name: '', brand: 'Lornex', sku: '', description: '', price: '', discountPrice: '',
-    category: '', subcategory: '', sizes: '', colors: '', stock: 10,
-    status: 'Active', isFeatured: false, isBestSeller: false, isNewArrival: true,
-    images: [], mainImage: '', videoUrl: ''
-  });
+  const [productSaving, setProductSaving] = useState(false);
+  const [productForm, setProductForm] = useState(EMPTY_PRODUCT);
 
   const [orderStatusFilter, setOrderStatusFilter] = useState('ALL');
-  const [selectedOrderInvoice, setSelectedOrderInvoice] = useState(null);
-  const [catForm, setCatForm] = useState({ name: '', image: '', subcategories: '', status: 'Active' });
-  const [couponForm, setCouponForm] = useState({
-    code: '', discountType: 'percentage', discountValue: 10, minOrderAmount: 499, expiryDate: '', status: 'Active'
-  });
-  const [giftCardForm, setGiftCardForm] = useState({
-    code: '', initialAmount: 500, recipientEmail: '', expiryDate: ''
-  });
-  const [bannerForm, setBannerForm] = useState({
-    title: '', description: '', image: '', buttonText: 'Shop Now', buttonLink: '/products', isActive: true
-  });
-  const [ticketReplies, setTicketReplies] = useState({});
-  const [previewDevice, setPreviewDevice] = useState('desktop');
+  const [configDraft, setConfigDraft] = useState(null);
+  const [configSaving, setConfigSaving] = useState(false);
 
-  const notify = (msg, type = 'success') => {
+  const notify = useCallback((msg, type = 'success') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3200);
-  };
+    window.setTimeout(() => setToast(null), 3200);
+  }, []);
 
-  const applyThemeToDocument = (themeObj) => {
-    if (!themeObj) return;
+  const requestJson = useCallback(async (path, options) => {
+    const response = await fetch(`${API_BASE}${path}`, options);
+    const text = await response.text();
+    let data = null;
+
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = text;
+      }
+    }
+
+    if (!response.ok) {
+      const message = data && typeof data === 'object' && data.message;
+      throw []);
+
+  const applyThemeToDocument = useCallback((theme) => {
+    if (!theme || typeof theme !== 'object') return;
+
     const root = document.documentElement;
-    root.style.setProperty('--lornex-primary', themeObj.primaryColor);
-    root.style.setProperty('--lornex-secondary', themeObj.secondaryColor);
-    root.style.setProperty('--lornex-bg', themeObj.backgroundColor);
-    root.style.setProperty('--lornex-text', themeObj.textColor);
-    root.style.setProperty('--lornex-btn', themeObj.buttonColor);
-    root.style.setProperty('--lornex-radius', themeObj.borderRadius);
-    root.style.fontFamily = themeObj.fontFamily;
-    localStorage.setItem('lornex_site_theme', JSON.stringify(themeObj));
-  };
+    const safeSet = (property, value) => {
+      if (typeof value === 'string' && value.trim()) {
+ => requestJson(ENDPOINTS[key]))
+      );
 
-  const loadAllData = async () => {
-    setLoading(true);
-    try {
-      const [prodRes, catRes, ordRes, userRes, coupRes, giftRes, supRes, banRes, revRes, cfgRes] = await Promise.all([
-        fetch(`${API_BASE}/api/admin/products`).then((r) => r.json()).catch(() => []),
-        fetch(`${API_BASE}/api/admin/categories`).then((r) => r.json()).catch(() => []),
-        fetch(`${API_BASE}/api/orders`).then((r) => r.json()).catch(() => []),
-        fetch(`${API_BASE}/api/admin/users`).then((r) => r.json()).catch(() => []),
-        fetch(`${API_BASE}/api/admin/coupons`).then((r) => r.json()).catch(() => []),
-        fetch(`${API_BASE}/api/admin/giftcards`).then((r) => r.json()).catch(() => []),
-        fetch(`${API_BASE}/api/admin/support`).then((r) => r.json()).catch(() => []),
-        fetch(`${API_BASE}/api/admin/banners`).then((r) => r.json()).catch(() => []),
-        fetch(`${API_BASE}/api/admin/reviews`).then((r) => r.json()).catch(() => []),
-        fetch(`${API_BASE}/api/admin/config`).then((r) => r.json()).catch(() => null),
-      ]);
-      setProducts(Array.isArray(prodRes) ? prodRes : []);
-      setCategories(Array.isArray(catRes) ? catRes : []);
-      setOrders(Array.isArray(ordRes) ? ordRes : []);
-      setRegisteredUsers(Array.isArray(userRes) ? userRes : []);
-      setCoupons(Array.isArray(coupRes) ? coupRes : []);
-      setGiftCards(Array.isArray(giftRes) ? giftRes : []);
-      setSupportTickets(Array.isArray(supRes) ? supRes : []);
-      setBanners(Array.isArray(banRes) ? banRes : []);
-      setReviews(Array.isArray(revRes) ? revRes : []);
-      if (cfgRes) {
-        setConfig(cfgRes);
-        applyThemeToDocument(cfgRes.theme);
+      const dataByKey = {};
+      const failures = [];
+
+      results.forEach((result, index) => {
+        const key = keys[index];
+        if (result.status === 'fulfilled') {
+          dataByKey[key] = result.value;
+        } else {
+          failures.push(key);
+        }
+      });
+
+      if ('products' in dataByKey) {
+        setProducts(normalizeList(dataByKey.products, 'products'));
+      }
+      if ('categories' in dataByKey) {
+        setCategories(normalizeList(dataByKey.categories, 'categories'));
+      }
+      if ('orders' in dataByKey) {
+        setOrders(normalizeList(dataByKey.orders, 'orders'));
+      }
+      if ('customers' in dataByKey) {
+        setRegisteredUsers(normalizeList(dataByKey.customers, 'users'));
+      }
+      if ('coupons' in dataByKey) {
+        setCoupons(normalizeList(dataByKey.coupons, 'coupons'));
+      }
+      if ('giftcards' in dataByKey) {
+        setGiftCards(normalizeList(dataByKey.giftcards, 'giftcards'));
+      }
+      if ('support' in dataByKey) {
+        setSupportTickets(normalizeList(dataByKey.support, 'tickets'));
+      }
+      if ('banners' in dataByKey) {
+        setBanners(normalizeList(dataByKey.banners, 'banners'));
+      }
+      if ('reviews' in dataByKey) {
+        setReviews(normalizeList(dataByKey.reviews, 'reviews'));
+      }
+      if ('config' in dataByKey && dataByKey.config) {
+        setConfig(dataByKey.config);
+        setConfigDraft(dataByKey.config);
+        applyThemeToDocument(dataByKey.config.theme);
+      }
+
+      if (failures.length) {
+        notify(`Some data could not be loaded: ${failures.join(', ')}`, 'error');
       }
     } catch {
-      notify('Error syncing with MongoDB backend', 'error');
+      notify('Could not sync with the backend.', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [applyThemeToDocument, notify, requestJson]);
 
   useEffect(() => {
     if (isAuthenticated) loadAllData();
-  }, [isAuthenticated]);
+  }, [isAuthenticated, loadAllData]);
 
-  const handleAdminLogin = (e) => {
-    e.preventDefault();
+  const handleAdminLogin = (event) => {
+    event.preventDefault();
     const savedPass = localStorage.getItem('lornex_admin_pass') || 'lornex2026';
-    if (loginEmail === 'admin@lornex.in' && loginPass === savedPass) {
+
+    if (loginEmail.trim().toLowerCase() === 'admin@lornex.in' && loginPass === savedPass) {
       localStorage.setItem('lornex_admin_auth', 'true');
       setIsAuthenticated(true);
       setAuthError('');
-    } else {
-      setAuthError('Invalid Admin Credentials (Default: admin@lornex.in / lornex2026)');
+      return;
     }
-  };
-
-  const handleDeviceFileUpload = async (fileList, target = 'product') => {
-    if (!fileList || fileList.length === 0) return;
-    const formData = new FormData();
-    Array.from(fileList).forEach((file) => formData.append('files', file));
-    try {
-      setLoading(true);
-      const res = await fetch(`${API_BASE}/api/admin/upload`, { method: 'POST', body: formData });
-      const data = await res.json();
-      if (data.urls) {
-        if (target === 'product') {
-          setProductForm((prev) => {
-            const combined = [...prev.images, ...data.urls];
-            return { ...prev, images: combined, mainImage: prev.mainImage || combined[0] };
-          });
-        } else if (target === 'video') {
-          setProductForm((prev) => ({ ...prev, videoUrl: data.urls[0] }));
-        } else if (target === 'category') {
-          setCatForm((prev) => ({ ...prev, image: data.urls[0] }));
-        } else if (target === 'banner') {
-          setBannerForm((prev) => ({ ...prev, image: data.urls[0] }));
-        }
-        notify('Uploaded directly from device!');
-      }
-    } catch {
-      notify('File upload failed. Check server.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSaveProduct = async (e) => {
-    e.preventDefault();
-    const parsedSizes = typeof productForm.sizes === 'string'
-      ? productForm.sizes.split(',').map((s) => s.trim()).filter(Boolean)
-      : productForm.sizes;
-    const parsedColors = typeof productForm.colors === 'string'
-      ? productForm.colors.split(',').map((c) => c.trim()).filter(Boolean)
-      : productForm.colors;
-    const mainImg = productForm.mainImage || productForm.images[0] || '';
-    const payload = {
-      ...productForm,
-      image: mainImg,
-      mainImage: mainImg,
-      price: Number(productForm.discountPrice || productForm.price),
-      originalPrice: Number(productForm.price),
-      discountPrice: Number(productForm.discountPrice || 0),
-      stock: Number(productForm.stock),
-      countInStock: Number(productForm.stock),
-      sizes: parsedSizes,
-      colors: parsedColors,
-      colours: parsedColors,
-    };
-
-    const url = editingProduct ? `${API_BASE}/api/admin/products/${editingProduct._id}` : `${API_BASE}/api/admin/products`;
-    const method = editingProduct ? 'PUT' : 'POST';
-    const res = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-
-    if (res.ok) {
-      notify(editingProduct ? 'Product Updated!' : 'New Product Added!');
-      setProductModalOpen(false);
-      setEditingProduct(null);
-      loadAllData();
-    } else {
-      notify('Failed to save product (Check unique SKU)', 'error');
-    }
+    setAuthError('Invalid admin credentials.');
   };
 
   const openAddProductModal = () => {
     setEditingProduct(null);
     setProductForm({
-      name: '', brand: 'Lornex', sku: `LRX-${Math.floor(1000 + Math.random() * 9000)}`, description: '',
-      price: '', discountPrice: '', category: categories[0]?.name || 'Smart Watches',
-      subcategory: '', sizes: 'Free Size', colors: 'Black, Silver', stock: 15,
-      status: 'Active', isFeatured: false, isBestSeller: false, isNewArrival: true,
-      images: [], mainImage: '', videoUrl: ''
+      ...EMPTY_PRODUCT,
+      sku: `LRX-${Math.floor(1000 + Math.random() * 9000)}`,
+      category: categories[0]?.name || '',
     });
     setProductModalOpen(true);
   };
 
-  const openEditProductModal = (prod) => {
-    setEditingProduct(prod);
+  const openEditProductModal = (product) => {
+    setEditingProduct(product);
     setProductForm({
-      ...prod,
-      brand: prod.brand || 'Lornex',
-      sizes: Array.isArray(prod.sizes) ? prod.sizes.join(', ') : '',
-      colors: Array.isArray(prod.colors) ? prod.colors.join(', ') : '',
+      ...EMPTY_PRODUCT,
+      ...product,
+      brand: product.brand || 'Lornex',
+      price: product.originalPrice ?? product.price ?? '',
+      discountPrice: product.discountPrice ?? '',
+      stock: product.stock ?? product.countInStock ?? 0,
+      images: Array.isArray(product.images)
+        ? product.images
+        : product.image
+          ? [product.image]
+          : [],
+      mainImage: product.mainImage || product.image || '',
+      sizes: Array.isArray(product.sizes) ? product.sizes.join(', ') : product.sizes || '',
+      colors: Array.isArray(product.colors)
+        ? product.colors.join(', ')
+        : Array.isArray(product.colours)
+          ? product.colours.join(', ')
+          : product.colors || product.colours || '',
     });
     setProductModalOpen(true);
   };
 
-  const handleDeleteProduct = async (id) => {
-    if (!window.confirm('Delete this product permanently?')) return;
-    await fetch(`${API_BASE}/api/admin/products/${id}`, { method: 'DELETE' });
-    notify('Product deleted');
-    loadAllData();
-  };
+  const handleDeviceFileUpload = async (fileList) => {
+    if (!fileList?.length) return;
 
-  const handleBulkDeleteProducts = async () => {
-    if (!selectedProductIds.length || !window.confirm(`Delete ${selectedProductIds.length} selected products?`)) return;
-    await fetch(`${API_BASE}/api/admin/products/bulk-delete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: selectedProductIds })
-    });
-    setSelectedProductIds([]);
-    notify('Bulk products deleted');
-    loadAllData();
-  };
+    const formData = new FormData();
+    Array.from(fileList).forEach((file) => formData.append('files', file));
 
-  const moveProductImage = (index, direction) => {
-    const newImgs = [...productForm.images];
-    const targetIdx = index + direction;
-    if (targetIdx < 0 || targetIdx >= newImgs.length) return;
-    [newImgs[index], newImgs[targetIdx]] = [newImgs[targetIdx], newImgs[index]];
-    setProductForm({ ...productForm, images: newImgs });
-  };
+    try {
+      setLoading(true);
+      const data = await requestJson('/api/admin/upload', {
+        method: 'POST',
+        body: formData,
+      });
+      const urls = Array.isArray(data?.urls) ? data.urls : [];
 
-  const handleUpdateOrderStatus = async (orderId, status) => {
-    const res = await fetch(`${API_BASE}/api/orders/${orderId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status })
-    });
-    if (res.ok) {
-      setOrders((prev) => prev.map((o) => (o._id === orderId ? { ...o, status } : o)));
-      notify(`Order marked as ${status}`);
+      if (!urls.length) throw new Error('The server did not return uploaded image URLs.');
+
+      setProductForm((previous) => {
+        const images = [...previous.images, ...urls];
+        return { ...previous, images, mainImage: previous.mainImage || images[0] };
+      });
+ catch (error.name.trim()) product.',error');
+     ;
+ =izes.svalue.colors    const main.discountPrice || 0 return;
+    }
+
+    const payload = {
+      ...productForm,
+      image: mainImage,
+      mainImage,
+      price: discountPrice > 0 ? discountPrice : originalPrice,
+      originalPrice,
+      discountPrice,
+      stock,
+      countInStock: stock,
+      sizes,
+      colors,
+      colours: colors,
+    };
+    const productId = editingProduct?._id || editingProduct?.id;
+    const url = productId
+      ? `${ENDPOINTS.products}/${encodeURIComponent(productId)}`
+      : ENDPOINTS.products;
+
+   , {
+        method: productId ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      setProductModalOpen(false);
+      setEditingProduct(null);
+      notify(productId ? 'Product updated.' : 'Product added.');
+      await loadAllData();
+    } catch (error) {
+      notify(error.message || 'Could not save product. Check the SKU and try again.', 'error');
+    } finally {
+      setProductSaving(false);
     }
   };
 
-  const handleUpdateRefundStatus = async (orderId, refundStatus) => {
-    const res = await fetch(`${API_BASE}/api/admin/orders/${orderId}/refund`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refundStatus })
-    });
-    if (res.ok) {
-      notify(`Refund marked as ${refundStatus}`);
-      loadAllData();
+?')) return;
+
+    try {
+      await requestJson(`${ENDPOINTS.products}/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      notify('Product deleted.');
+      await loadAllData();
+    } catch (error) {
+      notify(error.message || 'Could not delete product.', 'error');
     }
   };
 
-  const handleSaveConfig = async (updatedFields, message = 'Settings saved to MongoDB!') => {
-    const newConfig = { ...config, ...updatedFields };
-    setConfig(newConfig);
+  const handleUpdateOrderStatus = async (order, status) => {
+    const id = order?._id || order?.id;
+    if (!id) return;
+
+    try {
+      await requestJson(`/api/orders/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      setOrders((previous) =>
+        previous.map((item) =>
+          (item._id || item.id) === id ? { ...item, status } : item
+        )
+      );
+      notify(`Order marked ${status}.`);
+    } catch (error) {
+      notify(error.message || 'Could not update order.', 'error');
+    }
+  };
+
+  const handleSaveConfig = async (updatedFields, message = 'Settings saved.') => {
+    const nextConfig = { ...(config || {}), ...updatedFields };
+    setConfig(nextConfig);
+    setConfigDraft(nextConfig);
+
     if (updatedFields.theme) applyThemeToDocument(updatedFields.theme);
-    await fetch(`${API_BASE}/api/admin/config`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updatedFields)
-    });
-    notify(message);
+
+    try {
+      setConfigSaving(true);
+      await requestJson(ENDPOINTS.config, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedFields),
+      });
+      notify(message);
+    } catch (error) {
+      notify(error.message || 'Could not save settings.', 'error');
+    } finally {
+      setConfigSaving(false);
+    }
   };
 
   const metrics = useMemo(() => {
-    const totalRevenue = orders
-      .filter((o) => o.status !== 'Cancelled' && o.status !== 'Returned')
-      .reduce((acc, o) => acc + (o.totalAmount || 0), 0);
-    const pendingOrders = orders.filter((o) => o.status === 'Pending' || o.status === 'Processing').length;
-    const completedOrders = orders.filter((o) => o.status === 'Delivered').length;
+    const validOrders = orders.filter(
+      (order) => !['Cancelled', 'Returned'].includes(order.status)
+    );
+    const totalRevenue = validOrders.reduce(
+      (total, order) => total + Number(order.totalAmount ?? order.amount ?? 0),
+      0
+    );
+
     return {
-      totalProducts: products.length,
-      totalOrders: orders.length,
-      totalCustomers: registeredUsers.length || orders.length,
       totalRevenue,
-      pendingOrders,
-      completedOrders,
+      totalOrders: orders.length,
+      totalProducts: products.length,
+      totalCustomers: registeredUsers.length,
+      pendingOrders: orders.filter(
+        (order) => ['Pending', 'Processing'].includes(order.status)
+      ).length,
+      completedOrders: orders.filter((order) => order.status === 'Delivered').length,
     };
-  }, [products, orders, registeredUsers]);
+  }, [orders, products, registeredUsers]);
+
+  const visibleOrders = useMemo(() => {
+    const filtered = orderStatusFilter === 'ALL'
+      ? orders
+      : orders.filter((order) => order.status === orderStatusFilter);
+
+    if (!globalSearch.trim()) return filtered;
+    const query = globalSearch.toLowerCase();
+    return filtered.filter((order) =>
+      JSON.stringify(order).toLowerCase().includes(query)
+    );
+  }, [globalSearch, orderStatusFilter, orders]);
+
+  const searchRows = useCallback((rows) => {
+    if (!globalSearch.trim()) return rows;
+    const query = globalSearch.toLowerCase();
+    return rows.filter((row) => JSON.stringify(row).toLowerCase().includes(query));
+  }, [globalSearch]);
 
   const exportOrdersCSV = () => {
-    const headers = ['OrderID,Invoice,Customer,Phone,Amount,Payment,Status,Date'];
-    const rows = orders.map(
-      (o) =>
-        `LRX-${o._id.slice(-6).toUpperCase()},${o.invoiceNumber || ''},"${o.customerName}",${o.phone},${o.totalAmount},${o.paymentMethod || 'COD'},${o.status},${new Date(o.createdAt).toLocaleDateString()}`
-    );
-    const blob = new Blob([headers.concat(rows).join('\n')], { type: 'text/csv' });
+    const escapeCsv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+    const rows = [
+      ['Order ID', 'Invoice', 'Customer', 'Phone', 'Amount', 'Payment', 'Status', 'Date'],
+      ...orders.map((order) => [
+        order._id || order.id,
+        order.invoiceNumber,
+        order.customerName || order.name,
+        order.phone,
+        order.totalAmount,
+        order.paymentMethod || 'COD',
+        order.status,
+        order.createdAt ? new Date(order.createdAt).toLocaleDateString() : '',
+      ]),
+    ];
+    const csv = rows.map((row) => row.map(escapeCsv).join(',')).join('\n');
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
+    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     link.download = `LORNEX_Sales_Report_${Date.now()}.csv`;
     link.click();
-    notify('Excel/CSV Report Downloaded!');
+    URL.revokeObjectURL(link.href);
+  };
+
+  const tableFor = (title, rows, columns, actions = null) => {
+    const filteredRows = searchRows(rows);
+
+    return (
+      <Panel title={title} right={actions}>
+        {!filteredRows.length ? (
+          <EmptyState loading={loading} />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-800 text-xs uppercase text-slate-400">
+                  {columns.map((column) => (
+                    <th key={column.key} className="px-4 py-3 font-bold">{column.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredRows.map((row, index) => (
+                  <tr
+                    key={row._id || row.id || row.sku || index}
+                    className="border-b border-slate-800/70 last:border-0 hover:bg-slate-900/50"
+                  >
+                    {columns.map((column) => (
+                      <td key={column.key} className="px-4 py-3 text-slate-200">
+                        {column.render
+                          ? column.render(row)
+                          : displayValue(row[column.key])}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    );
+  };
+
+  const renderActiveSection = () => {
+    switch (activeTab) {
+      case 'dashboard':
+        return (
+          <div className="space-y-6">
+            <h1 className="text-2xl font-black">Store Overview</h1>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {[
+                ['Total Revenue', money(metrics.totalRevenue), 'text-emerald-300'],
+                ['Total Orders', metrics.totalOrders, 'text-cyan-300'],
+                ['Total Products', metrics.totalProducts, 'text-purple-300'],
+                ['Registered Users', metrics.totalCustomers, 'text-blue-300'],
+                ['Pending Orders', metrics.pendingOrders, 'text-amber-300'],
+                ['Delivered Orders', metrics.completedOrders, 'text-emerald-200'],
+              ].map(([label, value, color]) => (
+                <div key={label} className="rounded-2xl border border-slate-800 bg-[#080d1a] p-5">
+                  <p className="text-xs font-bold uppercase text-slate-400">{label}</p>
+                  <p className={`mt-2 text-3xl font-black ${color}`}>{value}</p>
+                </div>
+              ))}
+            </div>
+            {tableFor('Recent Orders', [...orders].slice(0, 8), [
+              { key: '_id', label: 'Order ID', render: (row) => row.invoiceNumber || row._id || row.id },
+              { key: 'customerName', label: 'Customer' },
+              { key: 'totalAmount', label: 'Amount', render: (row) => money(row.totalAmount) },
+              { key: 'status', label: 'Status' },
+            ])}
+          </div>
+        );
+
+      case 'products':
+        return tableFor('Products & Images', products, [
+          { key: 'name', label: 'Product' },
+          { key: 'sku', label: 'SKU' },
+          { key: 'category', label: 'Category' },
+          { key: 'price', label: 'Price', render: (row) => money(row.price) },
+          { key: 'stock', label: 'Stock', render: (row) => row.stock ?? row.countInStock ?? 0 },
+          {
+            key: 'actions',
+            label: 'Actions',
+            render: (row) => (
+              <div className="flex gap-2">
+                <button onClick={() => openEditProductModal(row)} className="icon-button" title="Edit product">
+                  <Edit3 size={16} />
+                </button>
+                <button onClick={() => handleDeleteProduct(row)} className="icon-button text-rose-300" title="Delete product">
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            ),
+          },
+        ]);
+
+      case 'categories':
+        return tableFor('Categories', categories, [
+          { key: 'name', label: 'Category' },
+          { key: 'status', label: 'Status' },
+          { key: 'subcategories', label: 'Subcategories' },
+          { key: 'image', label: 'Image', render: (row) => row.image ? 'Image set' : '—' },
+        ]);
+
+      case 'orders':
+        return (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h1 className="text-2xl font-black">Orders & Invoices</h1>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={orderStatusFilter}
+                  onChange={(event) => setOrderStatusFilter(event.target.value)}
+                  className="field w-auto"
+                >
+                  {['ALL', 'Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Returned']
+                    .map((status) => <option key={status} value={status}>{status}</option>)}
+                </select>
+                <button onClick={exportOrdersCSV} className="secondary-button">
+                  <Download size={16} /> Export CSV
+                </button>
+              </div>
+            </div>
+            {tableFor('Orders', visibleOrders, [
+              { key: '_id', label: 'Order / Invoice', render: (row) => row.invoiceNumber || row._id || row.id },
+              { key: 'customerName', label: 'Customer', render: (row) => row.customerName || row.name },
+              { key: 'totalAmount', label: 'Amount', render: (row) => money(row.totalAmount) },
+              { key: 'paymentMethod', label: 'Payment' },
+              {
+                key: 'status',
+                label: 'Status',
+                render: (row) => (
+                  <select
+                    value={row.status || 'Pending'}
+                    onChange={(event) => handleUpdateOrderStatus(row, event.target.value)}
+                    className="field w-auto"
+                  >
+                    {['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Returned']
+                      .map((status) => <option key={status}>{status}</option>)}
+                  </select>
+                ),
+              },
+            ])}
+          </div>
+        );
+
+      case 'customers':
+        return tableFor('Customers & Users', registeredUsers, [
+          { key: 'name', label: 'Name', render: (row) => row.name || row.customerName },
+          { key: 'email', label: 'Email' },
+          { key: 'phone', label: 'Phone' },
+          { key: 'createdAt', label: 'Joined', render: (row) => row.createdAt ? new Date(row.createdAt).toLocaleDateString() : '—' },
+        ]);
+
+      case 'payments':
+        return tableFor('Payments & Refunds', orders, [
+          { key: 'invoiceNumber', label: 'Invoice', render: (row) => row.invoiceNumber || row._id || row.id },
+          { key: 'customerName', label: 'Customer' },
+          { key: 'paymentMethod', label: 'Payment method' },
+          { key: 'totalAmount', label: 'Amount', render: (row) => money(row.totalAmount) },
+          { key: 'paymentStatus', label: 'Payment status', render: (row) => row.paymentStatus || row.status },
+          { key: 'refundStatus', label: 'Refund status' },
+        ]);
+
+      case 'inventory':
+        return tableFor('Inventory & Stock', products, [
+          { key: 'name', label: 'Product' },
+          { key: 'sku', label: 'SKU' },
+          { key: 'stock', label: 'Stock', render: (row) => row.stock ?? row.countInStock ?? 0 },
+          { key: 'status', label: 'Status' },
+          { key: 'category', label: 'Category' },
+        ]);
+
+      case 'coupons':
+        return tableFor('Coupons & Offers', coupons, [
+          { key: 'code', label: 'Code' },
+          { key: 'discountType', label: 'Type' },
+          { key: 'discountValue', label: 'Discount' },
+          { key: 'minOrderAmount', label: 'Minimum order', render: (row) => money(row.minOrderAmount) },
+          { key: 'status', label: 'Status' },
+          { key: 'expiryDate', label: 'Expires' },
+        ]);
+
+      case 'giftcards':
+        return tableFor('Gift Cards', giftCards, [
+          { key: 'code', label: 'Code' },
+          { key: 'initialAmount', label: 'Value', render: (row) => money(row.initialAmount) },
+          { key: 'recipientEmail', label: 'Recipient' },
+          { key: 'expiryDate', label: 'Expires' },
+          { key: 'status', label: 'Status' },
+        ]);
+
+      case 'support':
+        return tableFor('Support Tickets', supportTickets, [
+          { key: 'subject', label: 'Subject', render: (row) => row.subject || row.title },
+          { key: 'customerName', label: 'Customer', render: (row) => row.customerName || row.name || row.email },
+          { key: 'status', label: 'Status' },
+          { key: 'createdAt', label: 'Created', render: (row) => row.createdAt ? new Date(row.createdAt).toLocaleDateString() : '—' },
+        ]);
+
+      case 'banners':
+        return tableFor('Banner Manager', banners, [
+          { key: 'title', label: 'Title' },
+          { key: 'description', label: 'Description' },
+          { key: 'buttonText', label: 'Button' },
+          { key: 'buttonLink', label: 'Link' },
+          { key: 'isActive', label: 'Active' },
+        ]);
+
+      case 'reviews':
+        return tableFor('Reviews & Ratings', reviews, [
+          { key: 'productName', label: 'Product', render: (row) => row.productName || row.product },
+          { key: 'customerName', label: 'Customer', render: (row) => row.customerName || row.name },
+          { key: 'rating', label: 'Rating' },
+          { key: 'comment', label: 'Review', render: (row) => row.comment || row.review },
+          { key: 'status', label: 'Status' },
+        ]);
+
+      case 'homepage': {
+        const sections = configDraft?.homepageSections || [];
+        return (
+          <Panel title="Homepage Layout & Section Order">
+            {configDraft ? (
+              <div className="space-y-3">
+                <label className="flex items-center justify-between gap-4 rounded-xl border border-slate-800 bg-[#050914] p-4">
+                  <span className="font-bold">Show coupon section</span>
+                  <input
+                    type="checkbox"
+                    checked={configDraft.showCoupons !== false}
+                    onChange={(event) => setConfigDraft({
+                      ...configDraft,
+                      showCoupons: event.target.checked,
+                    })}
+                    className="h-5 w-5 accent-cyan-400"
+                  />
+                </label>
+                {sections.map((section, index) => (
+                  <div key={section.id || index} className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#050914] p-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <GripVertical size={17} className="shrink-0 text-slate-500" />
+                      <span className="truncate font-bold">{section.name || section.id}</span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        className="icon-button"
+                        disabled={index === 0}
+                        onClick={() => {
+                          const next = [...sections];
+                          [next[index - 1], next[index]] = [next[index], next[index - 1]];
+                          setConfigDraft({ ...configDraft, homepageSections: next });
+                        }}
+                        title="Move up"
+                      ><ArrowUp size={16} /></button>
+                      <button
+                        className="icon-button"
+                        disabled={index === sections.length - 1}
+                        onClick={() => {
+                          const next = [...sections];
+                          [next[index + 1], next[index]] = [next[index], next[index + 1]];
+                          setConfigDraft({ ...configDraft, homepageSections: next });
+                        }}
+                        title="Move down"
+                      ><ArrowDown size={16} /></button>
+                      <button
+                        className="secondary-button"
+                        onClick={() => setConfigDraft({
+                          ...configDraft,
+                          homepageSections: sections.map((item, itemIndex) =>
+                            itemIndex === index ? { ...item, enabled: !item.enabled } : item
+                          ),
+                        })}
+                      >{section.enabled ? 'Enabled' : 'Disabled'}</button>
+                    </div>
+                  </div>
+                ))}
+                <button
+                  className="primary-button"
+                  disabled={configSaving}
+                  onClick={() => handleSaveConfig({
+                    showCoupons: configDraft.showCoupons,
+                    homepageSections: configDraft.homepageSections,
+                  }, 'Homepage settings saved.')}
+                >{configSaving ? 'Saving…' : 'Save Homepage Settings'}</button>
+              </div>
+            ) : <EmptyState loading={loading} message="Homepage configuration is not available." />}
+          </Panel>
+        );
+      }
+
+      case 'shipping':
+      case 'tax': {
+        const shipping = configDraft?.shipping || {};
+        return (
+          <Panel title={activeTab === 'tax' ? 'GST & Tax Settings' : 'Shipping & Pincode Settings'}>
+            {configDraft ? (
+              <div className="grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Standard delivery charge (₹)" type="number" value={shipping.standardCharge ?? ''} onChange={(value) => setConfigDraft({
+                  ...configDraft, shipping: { ...shipping, standardCharge: Number(value) },
+                })} />
+                <Field label="Free shipping minimum (₹)" type="number" value={shipping.freeShippingThreshold ?? ''} onChange={(value) => setConfigDraft({
+                  ...configDraft, shipping: { ...shipping, freeShippingThreshold: Number(value) },
+                })} />
+                <Field label="COD advance payment (%)" type="number" value={shipping.codAdvancePercent ?? 20} onChange={(value) => setConfigDraft({
+                  ...configDraft, shipping: { ...shipping, codAdvancePercent: Number(value) },
+                })} />
+                <Field label="GST / tax rate (%)" type="number" value={configDraft.taxRate ?? ''} onChange={(value) => setConfigDraft({
+                  ...configDraft, taxRate: Number(value),
+                })} />
+                <label className="text-xs font-bold text-slate-400 sm:col-span-2">
+                  Serviceable pincodes (comma separated)
+                  <textarea
+                    value={shipping.serviceablePincodes || ''}
+                    onChange={(event) => setConfigDraft({
+                      ...configDraft,
+                      shipping: { ...shipping, serviceablePincodes: event.target.value },
+                    })}
+                    className="field mt-1 min-h-24"
+                  />
+                </label>
+                <button
+                  className="primary-button sm:col-span-2"
+                  disabled={configSaving}
+                  onClick={() => handleSaveConfig({
+                    shipping: configDraft.shipping,
+                    taxRate: configDraft.taxRate,
+                  }, 'Shipping and tax settings saved.')}
+                >{configSaving ? 'Saving…' : 'Save Settings'}</button>
+              </div>
+            ) : <EmptyState loading={loading} message="Configuration is not available." />}
+          </Panel>
+        );
+      }
+
+      case 'theme': {
+        const theme = configDraft?.theme || {};
+        const updateTheme = (key, value) => setConfigDraft({
+          ...(configDraft || {}),
+          theme: { ...theme, [key]: value },
+        });
+        return (
+          <Panel title="Live Theme Editor">
+            {configDraft ? (
+              <div className="grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
+                {[
+                  ['primaryColor', 'Primary color'],
+                  ['secondaryColor', 'Secondary color'],
+                  ['backgroundColor', 'Background color'],
+                  ['textColor', 'Text color'],
+                  ['buttonColor', 'Button color'],
+                ].map(([key, label]) => (
+                  <label key={key} className="text-xs font-bold text-slate-400">
+                    {label}
+                    <div className="mt-1 flex gap-2">
+                      <input
+                        type="color"
+                        value={/^#[0-9a-f]{6}$/i.test(theme[key] || '') ? theme[key] : '#22d3ee'}
+                        onChange={(event) => updateTheme(key, event.target.value)}
+                        className="h-11 w-14 rounded-lg border border-slate-700 bg-[#050914] p-1"
+                      />
+                      <input
+                        value={theme[key] || ''}
+                        onChange={(event) => updateTheme(key, event.target.value)}
+                        className="field"
+                        placeholder="#22d3ee"
+                      />
+                    </div>
+                  </label>
+                ))}
+                <Field
+                  label="Border radius"
+                  value={theme.borderRadius || ''}
+                  onChange={(value) => updateTheme('borderRadius', value)}
+                  placeholder="12px"
+                />
+                <Field
+                  label="Font family"
+                  value={theme.fontFamily || ''}
+                  onChange={(value) => updateTheme('fontFamily', value)}
+                  placeholder="Inter, sans-serif"
+                />
+                <button
+                  className="primary-button sm:col-span-2"
+                  disabled={configSaving}
+                  onClick={() => handleSaveConfig({ theme }, 'Theme settings saved.')}
+                >{configSaving ? 'Saving…' : 'Save Theme'}</button>
+              </div>
+            ) : <EmptyState loading={loading} message="Theme configuration is not available." />}
+          </Panel>
+        );
+      }
+
+      case 'analytics':
+        return (
+          <div className="space-y-6">
+            <h1 className="text-2xl font-black">Reports & Analytics</h1>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <Metric label="Revenue" value={money(metrics.totalRevenue)} />
+              <Metric label="Orders" value={metrics.totalOrders} />
+              <Metric label="Customers" value={metrics.totalCustomers} />
+            </div>
+            {tableFor('Sales Orders', orders, [
+              { key: 'createdAt', label: 'Date', render: (row) => row.createdAt ? new Date(row.createdAt).toLocaleDateString() : '—' },
+              { key: 'invoiceNumber', label: 'Invoice', render: (row) => row.invoiceNumber || row._id || row.id },
+              { key: 'totalAmount', label: 'Revenue', render: (row) => money(row.totalAmount) },
+              { key: 'status', label: 'Status' },
+            ], <button onClick={exportOrdersCSV} className="secondary-button"><Download size={16} /> Export CSV</button>)}
+          </div>
+        );
+
+      case 'notifications':
+        return (
+          <Panel title="Notifications">
+            <p className="text-sm text-slate-400">
+              Notification settings and recent notices are shown here when provided by the admin API.
+            </p>
+            <EmptyState loading={loading} message="No notification records are available." />
+          </Panel>
+        );
+
+      case 'cms':
+        return (
+          <Panel title="Website Pages (CMS)">
+            <p className="text-sm text-slate-400">
+              CMS pages are not included in the available API responses. This section remains available instead of showing a blank screen.
+            </p>
+          </Panel>
+        );
+
+      case 'settings':
+        return (
+          <Panel title="Admin & Security">
+            <p className="text-sm text-slate-400">
+              Admin access is managed through this dashboard’s login. Use Logout to end this browser session.
+            </p>
+            <button
+              className="secondary-button mt-4"
+              onClick={() => {
+                localStorage.removeItem('lornex_admin_auth');
+                setIsAuthenticated(false);
+              }}
+            ><LogOut size={16} /> Logout Admin</button>
+          </Panel>
+        );
+
+      default:
+        return <EmptyState message="Select a section from the sidebar." />;
+    }
   };
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-[#050914] flex items-center justify-center p-4 text-white">
-        <form
-          onSubmit={handleAdminLogin}
-          className="w-full max-w-md p-8 rounded-3xl bg-[#080d1a] border-2 border-cyan-400/50 shadow-[0_0_50px_rgba(34,211,238,0.2)] space-y-6"
-        >
+      <div className="admin-root flex min-h-screen items-center justify-center p-4 text-white">
+        <form onSubmit={handleAdminLogin} className="admin-panel w-full max-w-md space-y-5 p-7 sm:p-8">
           <div className="text-center">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-cyan-400 to-purple-600 flex items-center justify-center text-slate-950 font-black text-2xl">
-              L
-            </div>
-            <h1 className="mt-4 text-2xl font-black tracking-tight">LORNEX ADMIN CONTROL</h1>
-            <p className="text-sm text-cyan-300 font-semibold">Protected Store Management Portal</p>
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-400 to-purple-600 text-2xl font-black text-slate-950">L</div>
+            <h1 className="mt-4 text-2xl font-black">LORNEX ADMIN CONTROL</h1>
+            <p className="text-sm font-semibold text-cyan-300">Protected Store Management Portal</p>
           </div>
-          {authError && (
-            <div className="p-3 rounded-xl bg-red-950/80 border border-red-500 text-red-200 text-xs font-bold">
-              {authError}
-            </div>
-          )}
-          <div>
-            <label className="block text-xs font-bold text-slate-300 uppercase mb-1.5">Admin Email</label>
-            <input
-              type="email"
-              value={loginEmail}
-              onChange={(e) => setLoginEmail(e.target.value)}
-              className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700 focus:border-cyan-400 focus:outline-none"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-300 uppercase mb-1.5">Password</label>
-            <input
-              type="password"
-              value={loginPass}
-              onChange={(e) => setLoginPass(e.target.value)}
-              className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700 focus:border-cyan-400 focus:outline-none"
-              required
-            />
-          </div>
-          <button
-            type="submit"
-            className="w-full py-3.5 rounded-xl bg-gradient-to-r from-cyan-400 to-purple-600 text-slate-950 font-black uppercase tracking-wider cursor-pointer hover:brightness-110"
-          >
-            Unlock Dashboard
-          </button>
+          {authError && <p className="rounded-xl border border-rose-500 bg-rose-950/60 p-3 text-sm text-rose-200">{authError}</p>}
+          <Field label="Admin email" type="email" value={loginEmail} onChange={setLoginEmail} required />
+          <Field label="Password" type="password" value={loginPass} onChange={setLoginPass} required />
+          <button type="submit" className="primary-button w-full">Unlock Dashboard</button>
         </form>
+        <AdminStyles />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#050914] text-white flex flex-col lg:flex-row antialiased">
+    <div className="admin-root min-h-screen text-white">
+      <AdminStyles />
+
       {toast && (
-        <div
-          className={`fixed bottom-5 right-5 z-50 px-5 py-3.5 rounded-2xl font-bold text-sm shadow-2xl border flex items-center gap-2.5 ${
-            toast.type === 'error'
-              ? 'bg-red-950 border-red-500 text-red-200'
-              : 'bg-[#081526] border-cyan-400 text-cyan-300'
-          }`}
-        >
-          <Sparkles className="w-4 h-4" />
-          <span>{toast.msg}</span>
+        <div className={`fixed bottom-4 right-4 z-[70] flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold shadow-xl ${
+          toast.type === 'error'
+            ? 'border-rose-500 bg-rose-950 text-rose-200'
+            : 'border-cyan-400 bg-[#081526] text-cyan-200'
+        }`}>
+          <Sparkles size={16} /> {toast.msg}
         </div>
       )}
 
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 w-72 bg-[#060b16] border-r border-slate-800/90 flex flex-col transition-transform lg:static lg:translate-x-0 ${
+      {mobileMenuOpen && (
+        <button
+          aria-label="Close sidebar overlay"
+          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-30 bg-black/60 lg:hidden"
+        />
+      )}
+
+      <div className="flex min-h-screen">
+        <aside className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-slate-800 bg-[#060b16] transition-transform lg:static lg:translate-x-0 ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        <div className="p-5 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-purple-600 text-slate-950 font-black flex items-center justify-center text-lg">
-              L
-            </span>
-            <div>
-              <span className="font-black text-lg tracking-wider block leading-none">LORNEX</span>
-              <span className="text-[11px] font-bold text-cyan-400">ENTERPRISE ADMIN</span>
-            </div>
-          </div>
-          <button onClick={() => setMobileMenuOpen(false)} className="lg:hidden text-slate-400">
-            <X className="w-6 h-6" />
-          </button>
-        </div>
-
-        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-          {SIDEBAR_MODULES.map((mod) => {
-            const Icon = mod.icon;
-            const active = activeTab === mod.id;
-            return (
-              <button
-                key={mod.id}
-                onClick={() => {
-                  setActiveTab(mod.id);
-                  setMobileMenuOpen(false);
-                }}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer ${
-                  active
-                    ? 'bg-gradient-to-r from-cyan-400/20 to-purple-600/20 text-cyan-300 border border-cyan-400/40'
-                    : 'text-slate-400 hover:bg-slate-900 hover:text-white'
-                }`}
-              >
-                <Icon className={`w-4 h-4 ${active ? 'text-cyan-400' : ''}`} />
-                <span className="truncate">{mod.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="p-4 border-t border-slate-800">
-          <button
-            onClick={() => {
-              localStorage.removeItem('lornex_admin_auth');
-              setIsAuthenticated(false);
-            }}
-            className="w-full py-2.5 px-4 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Logout Admin</span>
-          </button>
-        </div>
-      </aside>
-
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 bg-[#060b16]/95 border-b border-slate-800 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-slate-900 border border-slate-700"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="relative w-64 sm:w-96">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-              <input
-                type="text"
-                placeholder="Global search products, orders, users..."
-                value={globalSearch}
-                onChange={(e) => setGlobalSearch(e.target.value)}
-                className="w-full h-10 pl-10 pr-4 rounded-xl bg-[#04070f] border border-slate-700 focus:border-cyan-400 focus:outline-none text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={loadAllData}
-              title="Sync Database"
-              className="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-            <button
-              onClick={openAddProductModal}
-              className="px-4 py-2.5 rounded-xl bg-cyan-400 text-slate-950 font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer hover:brightness-110"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>Add Product</span>
-            </button>
-          </div>
-        </header>
-
-        <main className="flex-1 p-4 sm:p-8 overflow-y-auto space-y-6">
-          {activeTab === 'dashboard' && (
-            <div className="space-y-6">
-              <h2 className="text-2xl font-black">Store Overview</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                {[
-                  { label: 'Total Revenue', val: `₹${metrics.totalRevenue.toLocaleString('en-IN')}`, color: 'text-emerald-400' },
-                  { label: 'Total Orders', val: metrics.totalOrders, color: 'text-cyan-400' },
-                  { label: 'Total Products', val: metrics.totalProducts, color: 'text-purple-400' },
-                  { label: 'Registered Users', val: metrics.totalCustomers, color: 'text-blue-400' },
-                  { label: 'Pending Orders', val: metrics.pendingOrders, color: 'text-amber-400' },
-                  { label: 'Delivered Orders', val: metrics.completedOrders, color: 'text-emerald-300' },
-                ].map((stat, i) => (
-                  <div key={i} className="p-5 rounded-2xl bg-[#080d1a] border border-slate-800">
-                    <span className="text-xs font-bold text-slate-400 uppercase">{stat.label}</span>
-                    <div className={`mt-2 text-3xl font-black ${stat.color}`}>{stat.val}</div>
-                  </div>
-                ))}
+        }`}>
+          <div className="flex items-center justify-between border-b border-slate-800 p-5">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 to-purple-600 font-black text-slate-950">L</span>
+              <div>
+                <span className="block font-black tracking-wider">LORNEX</span>
+                <span className="text-[11px] font-bold text-cyan-400">ENTERPRISE ADMIN</span>
               </div>
             </div>
-          )}
+            <button onClick={() => setMobileMenuOpen(false)} className="text-slate-400 lg:hidden" aria-label="Close menu">
+              <X size={22} />
+            </button>
+          </div>
 
-          {activeTab === 'homepage' && config && (
-            <div className="max-w-3xl p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
-              <h2 className="text-2xl font-black">Homepage Layout & Section Order</h2>
-              <div className="p-4 rounded-xl bg-[#04070f] border border-cyan-500/40 flex items-center justify-between mb-4">
-                <div>
-                  <span className="font-bold text-white block">Show "Grab Your Coupons" Section</span>
-                  <span className="text-xs text-slate-400">സ്റ്റോർ പേജിൽ കൂപ്പൺ സെക്ഷൻ കാണിക്കണോ വേണ്ടയോ എന്ന് തീരുമാനിക്കുക</span>
-                </div>
+          <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+            {SIDEBAR_MODULES.map((module) => {
+              const Icon = module.icon;
+              const active = activeTab === module.id;
+              return (
+                <button
+                  key={module.id}
+                  onClick={() => {
+                    setActiveTab(module.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm font-bold transition ${
+                    active
+                      ? 'border-cyan-400/40 bg-gradient-to-r from-cyan-400/15 to-purple-600/15 text-cyan-200'
+                      : 'border-transparent text-slate-400 hover:bg-slate-900 hover:text-white'
+                  }`}
+                >
+                  <Icon size={17} className={active ? 'text-cyan-300' : ''} />
+                  <span className="truncate">{module.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="border-t border-slate-800 p-4">
+            <button
+              onClick={() => {
+                localStorage.removeItem('lornex_admin_auth');
+                setIsAuthenticated(false);
+              }}
+              className="secondary-button w-full border-rose-500/30 text-rose-300 hover:bg-rose-950/40"
+            ><LogOut size={16} /> Logout Admin</button>
+          </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#060b16]/95 px-4 py-3 backdrop-blur sm:px-7">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <button onClick={() => setMobileMenuOpen(true)} className="icon-button lg:hidden" aria-label="Open menu">
+                <Menu size={19} />
+              </button>
+              <div className="relative min-w-0 max-w-xl flex-1">
+                <Search size={16} className="absolute left-3.5 top-3 text-slate-500" />
                 <input
-                  type="checkbox"
-                  checked={config.showCoupons !== false}
-                  onChange={(e) =>
-                    handleSaveConfig({ showCoupons: e.target.checked }, 'Coupon section visibility updated!')
-                  }
-                  className="w-5 h-5 accent-cyan-400 cursor-pointer"
+                  value={globalSearch}
+                  onChange={(event) => setGlobalSearch(event.target.value)}
+                  placeholder="Search this section…"
+                  className="field pl-10"
                 />
               </div>
-
-              <div className="space-y-2.5">
-                {config.homepageSections.map((sec, idx) => (
-                  <div key={sec.id} className="p-4 rounded-xl bg-[#04070f] border border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <GripVertical className="w-4 h-4 text-slate-500" />
-                      <span className="font-bold">{sec.name}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => {
-                          if (idx === 0) return;
-                          const arr = [...config.homepageSections];
-                          [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
-                          handleSaveConfig({ homepageSections: arr }, 'Section order updated');
-                        }}
-                        className="p-1.5 rounded bg-slate-800 cursor-pointer"
-                      >
-                        <ArrowUp className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => {
-                          if (idx === config.homepageSections.length - 1) return;
-                          const arr = [...config.homepageSections];
-                          [arr[idx + 1], arr[idx]] = [arr[idx], arr[idx + 1]];
-                          handleSaveConfig({ homepageSections: arr }, 'Section order updated');
-                        }}
-                        className="p-1.5 rounded bg-slate-800 cursor-pointer"
-                      >
-                        <ArrowDown className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => {
-                          const arr = config.homepageSections.map((s) =>
-                            s.id === sec.id ? { ...s, enabled: !s.enabled } : s
-                          );
-                          handleSaveConfig({ homepageSections: arr }, 'Section visibility updated');
-                        }}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                          sec.enabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'
-                        }`}
-                      >
-                        {sec.enabled ? 'Enabled' : 'Disabled'}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
-          )}
-
-          {(activeTab === 'shipping' || activeTab === 'tax') && config && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="p-6 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-4">
-                <h3 className="text-xl font-black">Shipping & Pincode Settings</h3>
-                <div>
-                  <label className="block text-xs text-slate-400 font-bold mb-1">Standard Delivery Charge (₹)</label>
-                  <input
-                    type="number"
-                    value={config.shipping.standardCharge}
-                    onChange={(e) =>
-                      setConfig({ ...config, shipping: { ...config.shipping, standardCharge: Number(e.target.value) } })
-                    }
-                    className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 font-bold mb-1">Free Shipping Minimum Order (₹)</label>
-                  <input
-                    type="number"
-                    value={config.shipping.freeShippingThreshold}
-                    onChange={(e) =>
-                      setConfig({ ...config, shipping: { ...config.shipping, freeShippingThreshold: Number(e.target.value) } })
-                    }
-                    className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 font-bold mb-1">COD Advance Payment (%)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={config.shipping?.codAdvancePercent ?? 20}
-                    onChange={(e) =>
-                      setConfig({
-                        ...config,
-                        shipping: { ...config.shipping, codAdvancePercent: Number(e.target.value) },
-                      })
-                    }
-                    className="w-full h-11 px-4 rounded-xl bg-[#04070f] border border-slate-700"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 font-bold mb-1">Serviceable Pincodes (comma separated)</label>
-                  <textarea
-                    value={config.shipping.serviceablePincodes}
-                    onChange={(e) =>
-                      setConfig({ ...config, shipping: { ...config.shipping, serviceablePincodes: e.target.value } })
-                    }
-                    className="w-full p-3 rounded-xl bg-[#04070f] border border-slate-700 text-sm"
-                  />
-                </div>
-                <button
-                  onClick={() => handleSaveConfig({ shipping: config.shipping }, 'Shipping rules saved!')}
-                  className="px-6 py-3 rounded-xl bg-cyan-400 text-slate-950 font-black text-sm cursor-pointer"
-                >
-                  Save Shipping Settings
-                </button>
-              </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                onClick={loadAllData}
+                title="Refresh data"
+                className="icon-button text-cyan-300"
+                disabled={loading}
+              ><RefreshCw size={17} className={loading ? 'animate-spin' : ''} /></button>
+              <button onClick={openAddProductModal} className="primary-button">
+                <Plus size={17} /> <span className="hidden sm:inline">Add Product</span><span className="sm:hidden">Add</span>
+              </button>
             </div>
-          )}
-        </main>
+          </header>
+
+          <main className="flex-1 space-y-6 overflow-y-auto p-4 sm:p-7">
+            {renderActiveSection()}
+          </main>
+        </div>
       </div>
+
+      {productModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-3 sm:p-6"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setProductModalOpen(false);
+          }}
+        >
+          <form onSubmit={handleSaveProduct} className="admin-panel my-auto w-full max-w-3xl space-y-5 p-5 sm:p-7">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-black">{editingProduct ? 'Edit Product' : 'Add Product'}</h2>
+                <p className="mt-1 text-sm text-slate-400">Add product details, pricing, stock and images.</p>
+              </div>
+              <button type="button" className="icon-button" onClick={() => setProductModalOpen(false)} aria-label="Close product form">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Product name" value={productForm.name} onChange={(value) => setProductForm({ ...productForm, name: value })} required />
+              <Field label="Brand" value={productForm.brand} onChange={(value) => setProductForm({ ...productForm, brand: value })} />
+              <Field label="SKU" value={productForm.sku} onChange={(value) => setProductForm({ ...productForm, sku: value })} />
+              <Field label="Category" value={productForm.category} onChange={(value) => setProductForm({ ...productForm, category: value })} />
+              <Field label="Subcategory" value={productForm.subcategory} onChange={(value) => setProductForm({ ...productForm, subcategory: value })} />
+              <Field label="Price (₹)" type="number" min="0" step="0.01" value={productForm.price} onChange={(value) => setProductForm({ ...productForm, price: value })} required />
+              <Field label="Discount price (₹)" type="number" min="0" step="0.01" value={productForm.discountPrice} onChange={(value) => setProductForm({ ...productForm, discountPrice: value })} />
+              <Field label="Stock" type="number" min="0" value={productForm.stock} onChange={(value) => setProductForm({ ...productForm, stock: value })} />
+              <Field label="Sizes (comma separated)" value={productForm.sizes} onChange={(value) => setProductForm({ ...productForm, sizes: value })} />
+              <Field label="Colors (comma separated)" value={productForm.colors} onChange={(value) => setProductForm({ ...productForm, colors: value })} />
+              <label className="text-xs font-bold text-slate-400 sm:col-span-2">
+                Description
+                <textarea
+                  value={productForm.description}
+                  onChange={(event) => setProductForm({ ...productForm, description: event.target.value })}
+                  className="field mt-1 min-h-24"
+                />
+              </label>
+              <Field label="Video URL" value={productForm.videoUrl} onChange={(value) => setProductForm({ ...productForm, videoUrl: value })} />
+              <label className="text-xs font-bold text-slate-400">
+                Status
+                <select
+                  value={productForm.status}
+                  onChange={(event) => setProductForm({ ...productForm, status: event.target.value })}
+                  className="field mt-1"
+                >
+                  <option>Active</option><option>Inactive</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-slate-800 bg-[#050914] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-bold">Product images</h3>
+                <label className="secondary-button cursor-pointer">
+                  <Upload size={16} /> Upload images
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(event) => {
+                      handleDeviceFileUpload(event.target.files);
+                      event.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              <Field
+                label="Main image URL"
+                value={productForm.mainImage}
+                onChange={(value) => setProductForm({ ...productForm, mainImage: value })}
+                placeholder="https://…"
+              />
+              {productForm.images.length > 0 && (
+                <div className="flex flex-wrap gap-3">
+                  {productForm.images.map((image, index) => (
+                    <div key={`${image}-${index}`} className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setProductForm({ ...productForm, mainImage: image })}
+                        className={`h-20 w-20 overflow-hidden rounded-lg border ${productForm.mainImage === image ? 'border-cyan-400' : 'border-slate-700'}`}
+                        title="Set as main image"
+                      ><img src={image} alt={`Product ${index + 1}`} className="h-full w-full object-cover" /></button>
+                      <button
+                        type="button"
+                        className="absolute -right-2 -top-2 rounded-full bg-rose-600 p-1"
+                        onClick={() => {
+                          const images = productForm.images.filter((_, itemIndex) => itemIndex !== index);
+                          setProductForm({
+                            ...productForm,
+                            images,
+                            mainImage: productForm.mainImage === image ? (images[0] || '') : productForm.mainImage,
+                          });
+                        }}
+                        aria-label="Remove image"
+                      ><X size={12} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-4">
+              {[
+                ['isFeatured', 'Featured'],
+                ['isBestSeller', 'Best seller'],
+                ['isNewArrival', 'New arrival'],
+              ].map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2 text-sm text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(productForm[key])}
+                    onChange={(event) => setProductForm({ ...productForm, [key]: event.target.checked })}
+                    className="accent-cyan-400"
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+
+            <div className="flex justify-end gap-3 border-t border-slate-800 pt-4">
+              <button type="button" className="secondary-button" onClick={() => setProductModalOpen(false)}>Cancel</button>
+              <button type="submit" className="primary-button" disabled={productSaving}>
+                {productSaving ? 'Saving…' : editingProduct ? 'Update Product' : 'Save Product'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
+  );
+}
+
+function Panel({ title, right, children }) {
+  return (
+    <section className="admin-panel min-w-0">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-black">{title}</h1>
+        {right}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function EmptyState({ loading = false, message = 'No records found.' }) {
+  return (
+    <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-sm text-slate-400">
+      {loading ? 'Loading…' : message}
+    </div>
+  );
+}
+
+function Metric({ label, value }) {
+  return (
+    <div className="rounded-2xl border border-slate-800 bg-[#080d1a] p-5">
+      <p className="text-xs font-bold uppercase text-slate-400">{label}</p>
+      <p className="mt-2 text-3xl font-black text-cyan-200">{value}</p>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  type = 'text',
+  placeholder = '',
+  required = false,
+  min,
+  step,
+}) {
+  return (
+    <label className="block text-xs font-bold text-slate-400">
+      {label}
+      <input
+        type={type}
+        value={value ?? ''}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        required={required}
+        min={min}
+        step={step}
+        className="field mt-1"
+      />
+    </label>
+  );
+}
+
+function AdminStyles() {
+  return (
+    <style>{`
+      .admin-root {
+        background:
+          radial-gradient(ellipse at 12% 0%, rgba(34, 211, 238, .07), transparent 34rem),
+          #050914;
+        color: #f8fafc;
+      }
+      .admin-panel {
+        border: 1px solid rgba(51, 65, 85, .8);
+        border-radius: 1rem;
+        background: rgba(8, 13, 26, .96);
+        padding: 1.25rem;
+        box-shadow: 0 14px 40px rgba(0, 0, 0, .14);
+      }
+      .field {
+        display: block;
+        width: 100%;
+        min-height: 2.75rem;
+        border: 1px solid #334155;
+        border-radius: .75rem;
+        background: #04070f;
+        padding: .65rem .85rem;
+        color: #f8fafc;
+        font-size: .875rem;
+        outline: none;
+      }
+      .field:focus {
+        border-color: #22d3ee;
+        box-shadow: 0 0 0 2px rgba(34, 211, 238, .15);
+      }
+      .field option { background: #080d1a; }
+      .primary-button, .secondary-button, .icon-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: .5rem;
+        border-radius: .75rem;
+        font-size: .875rem;
+        font-weight: 800;
+        transition: .15s ease;
+      }
+      .primary-button {
+        min-height: 2.65rem;
+        border: 1px solid #22d3ee;
+        background: #22d3ee;
+        padding: .6rem 1rem;
+        color: #041018;
+      }
+      .primary-button:hover:not(:disabled) { filter: brightness(1.1); }
+      .secondary-button {
+        min-height: 2.5rem;
+        border: 1px solid #334155;
+        background: #0f172a;
+        padding: .55rem .85rem;
+        color: #cbd5e1;
+      }
+      .secondary-button:hover:not(:disabled), .icon-button:hover:not(:disabled) {
+        border-color: rgba(34, 211, 238, .55);
+        background: #111d30;
+        color: #67e8f9;
+      }
+      .icon-button {
+        min-height: 2.25rem;
+        min-width: 2.25rem;
+        border: 1px solid #334155;
+        background: #0f172a;
+        padding: .4rem;
+        color: #cbd5e1;
+      }
+      button:disabled { cursor: not-allowed; opacity: .55; }
+      @media (max-width: 640px) {
+        .admin-panel { padding: 1rem; }
+      }
+    `}</style>
   );
 }
