@@ -145,7 +145,11 @@ export default function AdminDashboard() {
 
     if (!response.ok) {
       const message = data && typeof data === 'object' && data.message;
-      throw [];
+      throw new Error(message || `Request failed (${response.status}).`);
+    }
+
+    return data;
+  }, []);
 
   const applyThemeToDocument = useCallback((theme) => {
     if (!theme || typeof theme !== 'object') return;
@@ -153,7 +157,26 @@ export default function AdminDashboard() {
     const root = document.documentElement;
     const safeSet = (property, value) => {
       if (typeof value === 'string' && value.trim()) {
- => requestJson(ENDPOINTS[key]))
+        root.style.setProperty(property, value);
+      }
+    };
+
+    safeSet('--lornex-primary', theme.primaryColor);
+    safeSet('--lornex-secondary', theme.secondaryColor);
+    safeSet('--lornex-bg', theme.backgroundColor);
+    safeSet('--lornex-text', theme.textColor);
+    safeSet('--lornex-btn', theme.buttonColor);
+    safeSet('--lornex-radius', theme.borderRadius);
+    safeSet('font-family', theme.fontFamily);
+    localStorage.setItem('lornex_site_theme', JSON.stringify(theme));
+  }, []);
+
+  const loadAllData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const keys = Object.keys(ENDPOINTS);
+      const results = await Promise.allSettled(
+        keys.map((key) => requestJson(ENDPOINTS[key]))
       );
 
       const dataByKey = {};
@@ -283,9 +306,36 @@ export default function AdminDashboard() {
         const images = [...previous.images, ...urls];
         return { ...previous, images, mainImage: previous.mainImage || images[0] };
       });
- catch (error.name.trim()) product.',error');
-     ;
- =izes.svalue.colors    const main.discountPrice || 0 return;
+      notify('Images uploaded.');
+    } catch (error) {
+      notify(error.message || 'File upload failed.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSaveProduct = async (event) => {
+    event.preventDefault();
+
+    const splitList = (value) =>
+      (Array.isArray(value) ? value : String(value || '').split(','))
+        .map((item) => String(item).trim())
+        .filter(Boolean);
+
+    const sizes = splitList(productForm.sizes);
+    const colors = splitList(productForm.colors);
+    const mainImage = productForm.mainImage || productForm.images[0] || '';
+    const originalPrice = Number(productForm.price);
+    const discountPrice = Number(productForm.discountPrice || 0);
+    const stock = Number(productForm.stock || 0);
+
+    if (!productForm.name.trim()) {
+      notify('Enter a name for the product.', 'error');
+      return;
+    }
+    if (![originalPrice, discountPrice, stock].every((n) => Number.isFinite(n) && n >= 0)) {
+      notify('Enter a valid price, discount price and stock.', 'error');
+      return;
     }
 
     const payload = {
@@ -306,7 +356,9 @@ export default function AdminDashboard() {
       ? `${ENDPOINTS.products}/${encodeURIComponent(productId)}`
       : ENDPOINTS.products;
 
-   , {
+    try {
+      setProductSaving(true);
+      await requestJson(url, {
         method: productId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -322,7 +374,9 @@ export default function AdminDashboard() {
     }
   };
 
-?')) return;
+  const handleDeleteProduct = async (product) => {
+    const id = product?._id || product?.id;
+    if (!id || !window.confirm('Delete this product permanently?')) return;
 
     try {
       await requestJson(`${ENDPOINTS.products}/${encodeURIComponent(id)}`, {
