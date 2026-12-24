@@ -145,7 +145,7 @@ export default function AdminDashboard() {
 
     if (!response.ok) {
       const message = data && typeof data === 'object' && data.message;
-      throw []);
+      throw [];
 
   const applyThemeToDocument = useCallback((theme) => {
     if (!theme || typeof theme !== 'object') return;
