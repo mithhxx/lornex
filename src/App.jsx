@@ -450,10 +450,13 @@ function App() {
   const catalogRef = useRef(null);
   const toastTimerRef = useRef(null);
   const copiedTimerRef = useRef(null);
+  const addedTimerRef = useRef(null);
 
   const googleClientId =
     import.meta.env.VITE_GOOGLE_CLIENT_ID ||
     '420787093514-nia5gokml7gmd1gk3e47sf9hgebbvq0o.apps.googleusercontent.com';
+
+  const { primaryColor, secondaryColor, bgColor } = themeSettings;
 
   const triggerToast = useCallback((msg) => {
     clearTimeout(toastTimerRef.current);
@@ -461,9 +464,12 @@ function App() {
     toastTimerRef.current = setTimeout(() => setToastMsg(''), 2200);
   }, []);
 
-  useEffect(() => () => {
-    clearTimeout(toastTimerRef.current);
-    clearTimeout(copiedTimerRef.current);
+  useEffect(() => {
+    return () => {
+      clearTimeout(toastTimerRef.current);
+      clearTimeout(copiedTimerRef.current);
+      clearTimeout(addedTimerRef.current);
+    };
   }, []);
 
   // Persist Cart, Saved, Wishlist, Recent locally
@@ -560,142 +566,153 @@ function App() {
   }, [banners.length]);
 
   const availableBrands = useMemo(() => {
-    const bSet = new Set(products.map((p) => p.brand).filter(Boolean));
+    const bSet = new Set();
+    products.forEach((p) => {
+      if (p.brand && typeof p.brand === 'string') bSet.add(p.brand.trim());
+    });
     return ['All', ...Array.from(bSet)];
   }, [products]);
 
-  const hasActiveFilters =
-    selectedCategory !== 'All' ||
-    selectedBrand !== 'All' ||
-    maxPriceFilter < 50000 ||
-    searchQuery.trim() !== '';
-
-  const resetAllFilters = useCallback(() => {
-    setSelectedCategory('All');
-    setSelectedBrand('All');
-    setMaxPriceFilter(50000);
-    setSearchQuery('');
-    setSortBy('newest');
-    triggerToast('Filters cleared');
-  }, [triggerToast]);
-
-  // Filtered & Sorted Products
   const filteredProducts = useMemo(() => {
-    let result = [...products];
-    if (selectedCategory !== 'All') {
-      result = result.filter((item) => item.category === selectedCategory);
+    const q = searchQuery.trim().toLowerCase();
+    const list = products.filter((p) => {
+      if (selectedCategory !== 'All' && p.category !== selectedCategory) return false;
+      if (selectedBrand !== 'All' && p.brand !== selectedBrand) return false;
+      if (Number(p.price || 0) > maxPriceFilter) return false;
+      if (q) {
+        const hay = `${p.name || ''} ${p.brand || ''} ${p.category || ''} ${p.description || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (sortBy === 'price-low') {
+      return [...list].sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
     }
-    if (selectedBrand !== 'All') {
-      result = result.filter((item) => item.brand === selectedBrand);
+    if (sortBy === 'price-high') {
+      return [...list].sort((a, b) => Number(b.price || 0) - Number(a.price || 0));
     }
-    result = result.filter((item) => item.price <= maxPriceFilter);
-
-    const query = searchQuery.trim().toLowerCase();
-    if (query !== '') {
-      result = result.filter(
-        (item) =>
-          item.name?.toLowerCase().includes(query) ||
-          item.category?.toLowerCase().includes(query) ||
-          (item.brand && item.brand.toLowerCase().includes(query))
-      );
+    if (sortBy === 'rating') {
+      return [...list].sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0));
     }
+    return list;
+  }, [products, selectedCategory, selectedBrand, maxPriceFilter, searchQuery, sortBy]);
 
-    if (sortBy === 'price_asc') result.sort((a, b) => a.price - b.price);
-    else if (sortBy === 'price_desc') result.sort((a, b) => b.price - a.price);
-    else if (sortBy === 'popularity') result.sort((a, b) => (b.rating || 4.5) - (a.rating || 4.5));
+  const activeCoupons = useMemo(() => {
+    return storeConfig?.coupons?.length ? storeConfig.coupons : DEFAULT_COUPONS;
+  }, [storeConfig]);
 
-    return result;
-  }, [selectedCategory, selectedBrand, maxPriceFilter, searchQuery, sortBy, products]);
-
-  const dailyDeals = useMemo(() => products.slice(0, 4), [products]);
+  const wishlistProducts = useMemo(() => {
+    return products.filter((p) => wishlist.includes(p._id));
+  }, [products, wishlist]);
 
   const recentlyViewedProducts = useMemo(() => {
     return recentlyViewedIds
       .map((id) => products.find((p) => p._id === id))
-      .filter(Boolean)
-      .slice(0, 4);
+      .filter(Boolean);
   }, [recentlyViewedIds, products]);
 
-  const wishlistedProducts = useMemo(() => {
-    return products.filter((p) => wishlist.includes(p._id));
-  }, [products, wishlist]);
+  const cartCount = useMemo(() => {
+    return cart.reduce((sum, item) => sum + Number(item.qty || item.quantity || 1), 0);
+  }, [cart]);
 
-  const handleSelectProduct = useCallback(
-    (product) => {
-      setSelectedProduct(product);
-      if (product?._id) {
-        setRecentlyViewedIds((prev) => [product._id, ...prev.filter((id) => id !== product._id)].slice(0, 8));
-        if (user?._id && !product._id.startsWith('lornex-')) {
-          axios
-            .post(`${API_BASE}/api/users/${user._id}/recently-viewed`, { productId: product._id })
-            .catch(() => {});
-        }
-      }
-    },
-    [user]
-  );
+  const cartSubtotal = useMemo(() => {
+    return cart.reduce(
+      (sum, item) => sum + Number(item.price || 0) * Number(item.qty || item.quantity || 1),
+      0
+    );
+  }, [cart]);
 
-  const handleLogout = useCallback(() => {
-    localStorage.removeItem('userInfo');
-    setUser(null);
-    setProfileOpen(false);
-    triggerToast('Logged out successfully');
-  }, [triggerToast]);
+  const discountAmount = useMemo(() => {
+    if (!appliedCoupon || cartSubtotal <= 0) return 0;
+    const raw = Number(appliedCoupon.discount || 0);
+    if (raw <= 0) return 0;
+    if (raw <= 1) return Math.round(cartSubtotal * raw);
+    if (appliedCoupon.discountType === 'percent' || appliedCoupon.type === 'percent') {
+      return Math.round(cartSubtotal * (raw / 100));
+    }
+    return Math.min(cartSubtotal, Math.round(raw));
+  }, [appliedCoupon, cartSubtotal]);
+
+  const shippingFee = useMemo(() => {
+    if (cartSubtotal === 0) return 0;
+    if (appliedCoupon?.code === 'FREESHIP') return 0;
+    return cartSubtotal >= 999 ? 0 : 99;
+  }, [cartSubtotal, appliedCoupon]);
+
+  const cartTotal = useMemo(() => {
+    return Math.max(0, cartSubtotal - discountAmount + shippingFee);
+  }, [cartSubtotal, discountAmount, shippingFee]);
+
+  const handleScroll = useCallback((e) => {
+    setShowScrollTop(e.currentTarget.scrollTop > 400);
+  }, []);
+
+  const scrollToCatalog = useCallback(() => {
+    catalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  const handleSelectProduct = useCallback((product) => {
+    setSelectedProduct(product);
+    if (product?._id) {
+      setRecentlyViewedIds((prev) => [product._id, ...prev.filter((id) => id !== product._id)].slice(0, 10));
+    }
+  }, []);
 
   const handleAddToCart = useCallback(
-    (product, selectedVariant = {}) => {
+    (product, qtyToAdd = 1) => {
+      if (!product?._id) return;
       setCart((prev) => {
-        const existing = prev.find(
-          (item) =>
-            item._id === product._id &&
-            item.selectedColour === selectedVariant.selectedColour &&
-            item.selectedSize === selectedVariant.selectedSize
-        );
-        if (existing) {
-          return prev.map((item) =>
-            item._id === product._id &&
-            item.selectedColour === selectedVariant.selectedColour &&
-            item.selectedSize === selectedVariant.selectedSize
-              ? { ...item, qty: item.qty + 1 }
-              : item
+        const exists = prev.find((i) => i._id === product._id);
+        if (exists) {
+          return prev.map((i) =>
+            i._id === product._id
+              ? { ...i, qty: Number(i.qty || i.quantity || 1) + Number(qtyToAdd || 1) }
+              : i
           );
         }
-        return [...prev, { ...product, ...selectedVariant, qty: 1 }];
+        return [
+          ...prev,
+          {
+            _id: product._id,
+            name: product.name,
+            brand: product.brand,
+            price: Number(product.price || 0),
+            originalPrice: Number(product.originalPrice || product.price || 0),
+            image: product.image || product.mainImage || '',
+            category: product.category || '',
+            qty: Number(qtyToAdd || 1),
+          },
+        ];
       });
       setAddedId(product._id);
+      clearTimeout(addedTimerRef.current);
+      addedTimerRef.current = setTimeout(() => setAddedId(null), 1200);
       triggerToast(`Added ${product.name} to cart`);
-      setTimeout(() => setAddedId(null), 700);
     },
     [triggerToast]
   );
 
-  const handleBuyNow = useCallback((product, qty = 1, selectedVariant = {}) => {
-    setCart((prev) => {
-      const existing = prev.find((item) => item._id === product._id);
-      if (existing) {
-        return prev.map((item) =>
-          item._id === product._id ? { ...item, qty: item.qty + qty, ...selectedVariant } : item
-        );
-      }
-      return [...prev, { ...product, ...selectedVariant, qty }];
-    });
-    setSelectedProduct(null);
-    setCartOpen(false);
-    setCheckoutOpen(true);
+  const updateCartQty = useCallback((id, newQty) => {
+    if (newQty <= 0) {
+      setCart((prev) => prev.filter((i) => i._id !== id));
+      return;
+    }
+    setCart((prev) => prev.map((i) => (i._id === id ? { ...i, qty: newQty } : i)));
   }, []);
 
-  const updateCartQty = useCallback((id, delta) => {
-    setCart((prev) =>
-      prev
-        .map((item) => (item._id === id ? { ...item, qty: item.qty + delta } : item))
-        .filter((item) => item.qty > 0)
-    );
-  }, []);
+  const removeFromCart = useCallback(
+    (id) => {
+      setCart((prev) => prev.filter((i) => i._id !== id));
+      triggerToast('Removed from cart');
+    },
+    [triggerToast]
+  );
 
   const handleSaveForLater = useCallback(
     (item) => {
-      setCart((prev) => prev.filter((c) => c._id !== item._id));
-      setSavedForLater((prev) => (prev.some((s) => s._id === item._id) ? prev : [...prev, item]));
+      setCart((prev) => prev.filter((i) => i._id !== item._id));
+      setSavedForLater((prev) => (prev.some((s) => s._id === item._id) ? prev : [item, ...prev]));
       triggerToast('Saved for later');
     },
     [triggerToast]
@@ -704,1045 +721,757 @@ function App() {
   const handleMoveToCart = useCallback(
     (item) => {
       setSavedForLater((prev) => prev.filter((s) => s._id !== item._id));
-      setCart((prev) => [...prev, { ...item, qty: item.qty || 1 }]);
-      triggerToast('Moved to cart');
+      handleAddToCart(item, 1);
+    },
+    [handleAddToCart]
+  );
+
+  const removeFromSaved = useCallback((id) => {
+    setSavedForLater((prev) => prev.filter((s) => s._id !== id));
+  }, []);
+
+  const handleToggleWishlist = useCallback(
+    (id) => {
+      setWishlist((prev) => {
+        const exists = prev.includes(id);
+        triggerToast(exists ? 'Removed from wishlist' : 'Added to wishlist');
+        return exists ? prev.filter((x) => x !== id) : [...prev, id];
+      });
     },
     [triggerToast]
   );
 
-  const toggleWishlist = useCallback(
-    (id) => {
-      const exists = wishlist.includes(id);
-      setWishlist((prev) => (exists ? prev.filter((item) => item !== id) : [...prev, id]));
-      triggerToast(exists ? 'Removed from Wishlist' : 'Added to Wishlist');
-      if (user?._id && !id.startsWith('lornex-')) {
-        axios.post(`${API_BASE}/api/users/${user._id}/wishlist`, { productId: id }).catch(() => {});
-      }
-    },
-    [user, wishlist, triggerToast]
-  );
-
-  // Coupon Apply
-  const handleApplyCouponCode = useCallback(
-    async (codeStr) => {
-      const cleanCode = codeStr.trim().toUpperCase();
-      if (!cleanCode) return;
-      setCouponError('');
-      const subTotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
-
-      const markApplied = (coupon) => {
-        setAppliedCoupon(coupon);
-        setCopiedCode(cleanCode);
-        triggerToast(`Coupon ${cleanCode} applied!`);
-        clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = setTimeout(() => setCopiedCode(''), 1800);
-      };
-
-      try {
-        const res = await axios.post(`${API_BASE}/api/admin/coupons/validate`, {
-          code: cleanCode,
-          orderAmount: subTotal,
-        });
-        if (res.data?.valid) {
-          markApplied({ code: cleanCode, fixedDiscount: res.data.discount });
-        } else {
-          setCouponError(res.data?.message || 'Invalid coupon code');
-        }
-      } catch (err) {
-        // Backend ಸಿಗದಿದ್ದರೆ ಡೀಫಾಲ್ಟ್ ಕೂಪನ್‌ಗಳನ್ನು ಬಳಸಿ
-        const fallback = DEFAULT_COUPONS.find((c) => c.code === cleanCode);
-        if (fallback) {
-          markApplied(fallback);
-          return;
-        }
-        setCouponError(err.response?.data?.message || 'Invalid coupon code');
-      }
-    },
-    [cart, triggerToast]
-  );
-
   const handleCopyCoupon = useCallback(
-    (coupon) => {
-      navigator.clipboard?.writeText(coupon.code).catch(() => {});
-      setCouponInput(coupon.code);
-      handleApplyCouponCode(coupon.code);
+    async (code) => {
+      try {
+        await navigator.clipboard.writeText(code);
+      } catch {
+        // Ignore clipboard permission errors
+      }
+      setCopiedCode(code);
+      setCouponInput(code);
+      clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopiedCode(''), 2000);
+      triggerToast(`Copied coupon ${code}`);
     },
-    [handleApplyCouponCode]
+    [triggerToast]
   );
 
-  const { totalItems, subTotal, discountAmount, finalTotal } = useMemo(() => {
-    const itemsCount = cart.reduce((sum, item) => sum + item.qty, 0);
-    const sub = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
-    let disc = 0;
-    if (appliedCoupon) {
-      disc =
-        appliedCoupon.fixedDiscount !== undefined
-          ? appliedCoupon.fixedDiscount
-          : Math.round(sub * (appliedCoupon.discount || 0));
+  const handleApplyCoupon = useCallback(() => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      setCouponError('Please enter a coupon code');
+      return;
     }
-    return {
-      totalItems: itemsCount,
-      subTotal: sub,
-      discountAmount: disc,
-      finalTotal: Math.max(0, sub - disc),
-    };
-  }, [cart, appliedCoupon]);
+    const found = activeCoupons.find((c) => String(c.code || '').toUpperCase() === code);
+    if (!found) {
+      setCouponError('Invalid or expired coupon code');
+      setAppliedCoupon(null);
+      return;
+    }
+    if (code === 'SAVE10' && cartSubtotal < 1999) {
+      setCouponError('Minimum order ₹1,999 required for SAVE10');
+      setAppliedCoupon(null);
+      return;
+    }
+    if (code === 'FREESHIP' && cartSubtotal < 999) {
+      setCouponError('Minimum order ₹999 required for FREESHIP');
+      setAppliedCoupon(null);
+      return;
+    }
+    setAppliedCoupon(found);
+    setCouponError('');
+    triggerToast(`Coupon ${code} applied!`);
+  }, [couponInput, activeCoupons, cartSubtotal, triggerToast]);
 
-  const scrollMainTo = useCallback((targetEl, offset = 16) => {
-    if (!targetEl || !mainScrollRef.current) return;
-    const containerTop = mainScrollRef.current.getBoundingClientRect().top;
-    const targetTop = targetEl.getBoundingClientRect().top;
-    const top = targetTop - containerTop + mainScrollRef.current.scrollTop - offset;
-    mainScrollRef.current.scrollTo({ top, behavior: 'smooth' });
+  const handleRemoveCoupon = useCallback(() => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponError('');
   }, []);
 
-  const handleSelectCategory = useCallback(
-    (catName, shouldScroll = true) => {
-      setSelectedCategory(catName);
-      if (shouldScroll) scrollMainTo(catalogRef.current, 16);
-    },
-    [scrollMainTo]
-  );
-
-  const scrollToTop = useCallback(() => {
+  const handleResetFilters = useCallback(() => {
     setSelectedCategory('All');
-    if (mainScrollRef.current) {
-      mainScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+    setSelectedBrand('All');
+    setMaxPriceFilter(50000);
+    setSearchQuery('');
+    setSortBy('newest');
   }, []);
 
-  const handleMainScroll = useCallback((e) => {
-    setShowScrollTop(e.currentTarget.scrollTop > 400);
-  }, []);
+  const handleLogout = useCallback(() => {
+    setUser(null);
+    localStorage.removeItem('userInfo');
+    setProfileOpen(false);
+    setUserOrders([]);
+    triggerToast('Logged out successfully');
+  }, [triggerToast]);
 
-  // Cancel / Return Order Actions
-  const handleCancelOrder = async (orderId) => {
-    const reason = window.prompt('Enter reason for cancellation:');
-    if (!reason) return;
-    try {
-      await axios.put(`${API_BASE}/api/orders/${orderId}/cancel`, { reason });
-      fetchUserOrders();
-      triggerToast('Order cancelled');
-    } catch (err) {
-      alert(err.response?.data?.message || 'Unable to cancel order');
-    }
-  };
+  const handleUpdateProfile = useCallback(
+    async (e) => {
+      e.preventDefault();
+      if (!user) return;
+      const updatedUser = {
+        ...user,
+        name: editProfileData.name.trim() || user.name,
+        mobile: editProfileData.mobile.trim(),
+      };
+      try {
+        if (user._id) {
+          await axios.put(`${API_BASE}/api/users/${user._id}`, {
+            name: updatedUser.name,
+            mobile: updatedUser.mobile,
+          });
+        }
+      } catch {
+        // Persist locally if backend route differs
+      }
+      setUser(updatedUser);
+      localStorage.setItem('userInfo', JSON.stringify(updatedUser));
+      triggerToast('Profile updated');
+    },
+    [user, editProfileData, triggerToast]
+  );
 
-  const handleReturnOrder = async (orderId) => {
-    const reason = window.prompt('Enter reason for return/refund:');
-    if (!reason) return;
-    try {
-      await axios.put(`${API_BASE}/api/orders/${orderId}/return`, { reason });
-      fetchUserOrders();
-      triggerToast('Return requested');
-    } catch (err) {
-      alert(err.response?.data?.message || 'Unable to request return');
-    }
-  };
-
-  // Save Profile Update
-  const handleUpdateProfile = async (e) => {
-    e.preventDefault();
-    if (!user?._id) return;
-    try {
-      const res = await axios.put(`${API_BASE}/api/users/profile/${user._id}`, editProfileData);
-      const updated = { ...user, ...res.data };
-      localStorage.setItem('userInfo', JSON.stringify(updated));
-      setUser(updated);
-      triggerToast('Profile updated!');
-    } catch {
-      alert('Failed to update profile');
-    }
-  };
-
-  // Add Delivery Address
-  const handleAddAddress = async (e) => {
-    e.preventDefault();
-    if (!user?._id) return;
-    try {
-      const res = await axios.post(`${API_BASE}/api/users/${user._id}/addresses`, newAddress);
-      const updated = { ...user, addresses: res.data };
-      localStorage.setItem('userInfo', JSON.stringify(updated));
-      setUser(updated);
-      setNewAddress({ fullName: '', phone: '', houseStreet: '', city: '', state: 'Kerala', pincode: '' });
-      triggerToast('Address saved!');
-    } catch {
-      alert('Failed to save address');
-    }
-  };
-
-  // Submit Support Ticket
-  const handleSupportSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await axios.post(`${API_BASE}/api/store/support`, {
-        ...supportForm,
-        user: user?._id,
+  const handleAddAddress = useCallback(
+    (e) => {
+      e.preventDefault();
+      if (!user) {
+        setShowAuth(true);
+        return;
+      }
+      if (!newAddress.fullName || !newAddress.phone || !newAddress.houseStreet || !newAddress.pincode) {
+        triggerToast('Please fill required address fields');
+        return;
+      }
+      const addr = { ...newAddress, id: Date.now() };
+      const updatedUser = { ...user, addresses: [...(user.addresses || []), addr] };
+      setUser(updatedUser);
+      localStorage.setItem('userInfo', JSON.stringify(updatedUser));
+      setNewAddress({
+        fullName: '',
+        phone: '',
+        houseStreet: '',
+        city: '',
+        state: 'Kerala',
+        pincode: '',
       });
-      setSupportSubmitted(true);
-      setSupportForm({ name: '', email: '', mobile: '', category: 'Order Issue', subject: '', message: '' });
-    } catch {
-      alert('Failed to submit ticket');
-    }
-  };
+      triggerToast('Address saved');
+    },
+    [user, newAddress, triggerToast]
+  );
 
-  const { primaryColor, secondaryColor, bgColor } = themeSettings;
-  const activeBanner = banners[activeBannerIdx] || null;
-  const whatsappLink = `https://wa.me/${SUPPORT_WHATSAPP}`;
-  const callLink = `tel:${SUPPORT_PHONE}`;
+  const handleDeleteAddress = useCallback(
+    (idx) => {
+      if (!user) return;
+      const next = (user.addresses || []).filter((_, i) => i !== idx);
+      const updatedUser = { ...user, addresses: next };
+      setUser(updatedUser);
+      localStorage.setItem('userInfo', JSON.stringify(updatedUser));
+      triggerToast('Address removed');
+    },
+    [user, triggerToast]
+  );
+
+  const handleSubmitSupport = useCallback(
+    async (e) => {
+      e.preventDefault();
+      try {
+        await axios.post(`${API_BASE}/api/support`, supportForm);
+      } catch {
+        // Fallback confirmation even if offline
+      }
+      setSupportSubmitted(true);
+      triggerToast('Support request sent');
+    },
+    [supportForm, triggerToast]
+  );
+
+  const openCmsModal = useCallback((title, content) => {
+    setCmsModalData({ title, content });
+  }, []);
+
+  const currentBanner = banners.length > 0 ? banners[activeBannerIdx % banners.length] : null;
 
   return (
     <GoogleOAuthProvider clientId={googleClientId}>
       {showAdmin ? (
-        <div className="min-h-screen" style={{ backgroundColor: bgColor }}>
-          <div className="bg-[#060b16] border-b border-cyan-500/30 px-4 sm:px-8 py-4 flex items-center justify-between sticky top-0 z-50">
-            <div className="flex items-center gap-3 text-white font-bold text-xl sm:text-2xl">
-              <span
-                className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-950"
-                style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
-              >
-                <Zap className="w-6 h-6 fill-current" />
-              </span>
-              <span className="font-black tracking-wider text-white">LORNEX ADMIN</span>
-            </div>
+        <div className="min-h-screen w-full text-white flex flex-col" style={{ backgroundColor: bgColor }}>
+          <div className="px-4 py-2.5 bg-[#050914] border-b border-slate-800 flex items-center justify-between shrink-0">
             <button
               type="button"
               onClick={() => setShowAdmin(false)}
-              className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border text-sm sm:text-lg font-extrabold cursor-pointer active:scale-95 transition-all"
-              style={{ color: primaryColor, borderColor: primaryColor }}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm font-bold text-white cursor-pointer"
             >
-              <ArrowLeft className="w-5 h-5" />
-              <span>Back to Store</span>
+              <ArrowLeft className="w-4 h-4" /> Back to Store
             </button>
+            <span className="text-xs font-extrabold uppercase tracking-wider" style={{ color: primaryColor }}>
+              Lornex Admin
+            </span>
           </div>
-          <AdminDashboard />
+          <div className="flex-1 overflow-auto">
+            <AdminDashboard
+              onBack={() => setShowAdmin(false)}
+              onClose={() => setShowAdmin(false)}
+              user={user}
+              primaryColor={primaryColor}
+              products={products}
+              onRefresh={fetchStoreData}
+            />
+          </div>
         </div>
       ) : (
-        <div
-          id="top"
-          style={{
-            backgroundColor: bgColor,
-            '--theme-primary': primaryColor,
-            '--theme-secondary': secondaryColor,
-          }}
-          className="h-[100dvh] overflow-hidden flex flex-col text-white relative antialiased selection:bg-cyan-400 selection:text-slate-950"
-        >
-          {/* TOAST NOTIFICATION */}
-          <AnimatePresence>
-            {toastMsg && (
-              <motion.div
-                initial={{ opacity: 0, y: -30, scale: 0.92 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -20, scale: 0.92 }}
-                className="fixed top-16 left-1/2 -translate-x-1/2 z-[100] px-5 py-2.5 rounded-full bg-[#0b1326]/95 backdrop-blur-md border-2 shadow-[0_10px_30px_rgba(0,0,0,0.9)] flex items-center gap-2 text-sm font-black text-white whitespace-nowrap"
-                style={{ borderColor: primaryColor }}
-              >
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>{toastMsg}</span>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* ROTATING BACKGROUND */}
-          <style>{`
-            @keyframes spinSlowLines {
-              0% { transform: translate(-50%, -50%) rotate(0deg) scale(1.1); }
-              50% { transform: translate(-50%, -50%) rotate(180deg) scale(1.25); }
-              100% { transform: translate(-50%, -50%) rotate(360deg) scale(1.1); }
-            }
-            @keyframes hueShiftBg {
-              0% { filter: hue-rotate(0deg); }
-              50% { filter: hue-rotate(45deg); }
-              100% { filter: hue-rotate(0deg); }
-            }
-            .rotating-bg-lines {
-              position: fixed;
-              top: 50%;
-              left: 50%;
-              width: 180vmax;
-              height: 180vmax;
-              pointer-events: none;
-              z-index: 0;
-              opacity: 0.22;
-              background-image:
-                repeating-linear-gradient(0deg, transparent, transparent 48px, var(--theme-primary) 49px, transparent 50px),
-                repeating-linear-gradient(90deg, transparent, transparent 48px, var(--theme-secondary) 49px, transparent 50px),
-                radial-gradient(circle at 30% 30%, var(--theme-primary) 0%, transparent 45%),
-                radial-gradient(circle at 70% 70%, var(--theme-secondary) 0%, transparent 45%);
-              animation: spinSlowLines 45s linear infinite, hueShiftBg 18s ease-in-out infinite;
-            }
-          `}</style>
-          <div className="rotating-bg-lines" aria-hidden="true" />
-
-          {/* Top Utility Bar */}
-          <div className="relative z-30 shrink-0 py-1.5 sm:py-2 px-3 sm:px-4 bg-[#040812]/95 border-b border-slate-800 text-[11px] sm:text-base font-extrabold tracking-wide">
-            <div className="max-w-[1440px] mx-auto flex items-center justify-between" style={{ color: primaryColor }}>
-              <span className="flex items-center gap-1.5 sm:gap-2 truncate">
-                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                FREE EXPRESS SHIPPING ABOVE ₹{storeConfig?.shipping?.freeShippingThreshold || 999}
-              </span>
-              <div className="hidden md:flex items-center gap-5 text-slate-100 text-sm">
-                <button
-                  type="button"
-                  onClick={() => setSupportOpen(true)}
-                  className="hover:text-cyan-300 cursor-pointer flex items-center gap-1.5"
-                >
-                  <HelpCircle className="w-4 h-4" style={{ color: primaryColor }} />
-                  24/7 HELP & SUPPORT
-                </button>
-                <span style={{ color: primaryColor }}>·</span>
-                <a href={callLink} className="flex items-center gap-1.5 hover:text-cyan-300">
-                  <Phone className="w-4 h-4" style={{ color: primaryColor }} />
-                  {SUPPORT_PHONE_DISPLAY}
-                </a>
-                <span style={{ color: primaryColor }}>·</span>
-                <span>1-YEAR OFFICIAL WARRANTY</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Main Fixed Header */}
-          <header className="relative z-30 shrink-0 bg-[#060b16]/95 border-b border-slate-800 shadow-[0_8px_30px_rgba(0,0,0,0.85)]">
-            <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="h-screen w-full overflow-hidden flex text-white relative" style={{ backgroundColor: bgColor }}>
+          {/* Desktop Sidebar */}
+          <aside
+            className={`hidden md:flex flex-col shrink-0 bg-[#050914] border-r border-slate-800/90 transition-all duration-200 z-30 ${
+              sidebarExpanded ? 'w-56' : 'w-16'
+            }`}
+          >
+            <div className="h-16 px-3 flex items-center justify-between border-b border-slate-800">
               <button
                 type="button"
-                onClick={scrollToTop}
-                className="flex items-center gap-2 sm:gap-3 cursor-pointer active:scale-95 transition-transform shrink-0"
+                onClick={() => setSidebarExpanded((prev) => !prev)}
+                className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center cursor-pointer hover:border-cyan-400"
+                title="Toggle sidebar"
               >
-                <span
-                  className="w-8 h-8 sm:w-11 sm:h-11 flex items-center justify-center rounded-xl text-slate-950 shadow-lg"
-                  style={{ background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})` }}
-                >
-                  <Zap className="w-5 h-5 sm:w-7 sm:h-7 fill-current" />
+                {sidebarExpanded ? (
+                  <ChevronLeft className="w-5 h-5" style={{ color: primaryColor }} />
+                ) : (
+                  <Zap className="w-5 h-5" style={{ color: primaryColor }} />
+                )}
+              </button>
+              {sidebarExpanded && (
+                <span className="font-black text-lg tracking-wider" style={{ color: primaryColor }}>
+                  LORNEX
                 </span>
-                <span className="text-xl sm:text-4xl font-black tracking-widest text-white">LORNEX</span>
+              )}
+            </div>
+
+            <div className="flex-1 py-4 px-2 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('All');
+                  mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-slate-800/80 text-slate-200 cursor-pointer"
+              >
+                <Home className="w-5 h-5 shrink-0" style={{ color: primaryColor }} />
+                {sidebarExpanded && <span className="text-sm font-bold">Home</span>}
               </button>
 
-              {/* Desktop Search Bar */}
-              <form
-                onSubmit={(e) => e.preventDefault()}
-                className="flex-1 max-w-xl hidden sm:flex items-center"
-                role="search"
+              <button
+                type="button"
+                onClick={scrollToCatalog}
+                className="flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-slate-800/80 text-slate-200 cursor-pointer"
               >
-                <input
-                  type="text"
-                  aria-label="Search electronics"
-                  placeholder="Search watches, ANC headphones, brands..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full h-12 px-4 rounded-l-xl bg-[#0b1224] text-white placeholder-slate-400 border-2 border-slate-700 border-r-0 focus:border-cyan-400 focus:outline-none text-lg font-semibold transition-colors"
-                />
-                <button
-                  type="submit"
-                  aria-label="Submit search"
-                  className="h-12 px-6 rounded-r-xl text-slate-950 font-black flex items-center justify-center cursor-pointer active:scale-95 transition-all"
-                  style={{ background: `linear-gradient(to right, ${primaryColor}, #2563eb)` }}
-                >
-                  <Search className="w-6 h-6 stroke-[2.5]" />
-                </button>
-              </form>
+                <Package className="w-5 h-5 shrink-0 text-purple-400" />
+                {sidebarExpanded && <span className="text-sm font-bold">Catalog</span>}
+              </button>
 
-              <div className="flex items-center gap-1.5 sm:gap-3">
+              <button
+                type="button"
+                onClick={() => setWishlistOpen(true)}
+                className="flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-slate-800/80 text-slate-200 cursor-pointer relative"
+              >
+                <Heart className="w-5 h-5 shrink-0 text-pink-400" />
+                {sidebarExpanded && <span className="text-sm font-bold">Wishlist</span>}
+                {wishlist.length > 0 && (
+                  <span className="ml-auto px-1.5 py-0.5 text-[10px] font-black rounded-full bg-pink-500 text-slate-950">
+                    {wishlist.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCartOpen(true)}
+                className="flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-slate-800/80 text-slate-200 cursor-pointer relative"
+              >
+                <ShoppingCart className="w-5 h-5 shrink-0" style={{ color: primaryColor }} />
+                {sidebarExpanded && <span className="text-sm font-bold">Cart</span>}
+                {cartCount > 0 && (
+                  <span
+                    className="ml-auto px-1.5 py-0.5 text-[10px] font-black rounded-full text-slate-950"
+                    style={{ backgroundColor: primaryColor }}
+                  >
+                    {cartCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => (user ? setProfileOpen(true) : setShowAuth(true))}
+                className="flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-slate-800/80 text-slate-200 cursor-pointer"
+              >
+                <User className="w-5 h-5 shrink-0 text-emerald-400" />
+                {sidebarExpanded && <span className="text-sm font-bold truncate">{user ? user.name || 'Profile' : 'Login'}</span>}
+              </button>
+
+              {user?.isAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowAdmin(true)}
-                  aria-label="Open Admin Dashboard"
-                  className="flex items-center gap-2 p-2 sm:px-3.5 sm:py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all"
-                  style={{ color: primaryColor, borderColor: primaryColor }}
+                  className="flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-slate-800/80 text-slate-200 cursor-pointer"
                 >
-                  <LayoutDashboard className="w-4 h-4 sm:w-5 sm:h-5" />
-                  <span className="hidden md:inline">Admin</span>
+                  <LayoutDashboard className="w-5 h-5 shrink-0 text-amber-400" />
+                  {sidebarExpanded && <span className="text-sm font-bold">Admin</span>}
                 </button>
+              )}
 
+              <button
+                type="button"
+                onClick={() => {
+                  setSupportSubmitted(false);
+                  setSupportOpen(true);
+                }}
+                className="flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-slate-800/80 text-slate-200 cursor-pointer"
+              >
+                <HelpCircle className="w-5 h-5 shrink-0 text-sky-400" />
+                {sidebarExpanded && <span className="text-sm font-bold">Support</span>}
+              </button>
+            </div>
+
+            {user && (
+              <div className="p-2 border-t border-slate-800">
                 <button
                   type="button"
-                  aria-label="Open Wishlist"
-                  onClick={() => setWishlistOpen(true)}
-                  className="relative hidden sm:flex items-center gap-2 px-3.5 py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border border-slate-700 text-white text-base font-extrabold cursor-pointer active:scale-95 transition-all"
+                  onClick={handleLogout}
+                  className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-red-500/20 text-red-400 cursor-pointer"
                 >
-                  <Heart
-                    className={`w-5 h-5 ${wishlist.length > 0 ? 'text-pink-400 fill-pink-400' : 'text-slate-200'}`}
-                  />
-                  <span className="hidden md:inline">{wishlist.length}</span>
+                  <LogOut className="w-5 h-5 shrink-0" />
+                  {sidebarExpanded && <span className="text-sm font-bold">Logout</span>}
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => setCartOpen(true)}
-                  aria-label={`Open cart with ${totalItems} items`}
-                  className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl bg-[#0b1326] hover:bg-slate-800 border border-slate-700 text-white text-sm sm:text-base font-black cursor-pointer active:scale-95 transition-all"
-                >
-                  <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: primaryColor }} />
-                  <span className="text-sm sm:text-lg tabular-nums" style={{ color: primaryColor }}>
-                    {totalItems}
-                  </span>
-                </button>
-
-                {user ? (
-                  <div className="flex items-center gap-1.5 sm:gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setProfileOpen(true)}
-                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-2 sm:px-3.5 sm:py-3 rounded-xl bg-[#0f1933] hover:bg-slate-800 border text-white text-xs sm:text-base font-extrabold cursor-pointer transition-all"
-                      style={{ borderColor: primaryColor }}
-                    >
-                      <User className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: primaryColor }} />
-                      <span className="max-w-[60px] sm:max-w-[110px] truncate">{user.name}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleLogout}
-                      title="Logout"
-                      aria-label="Logout"
-                      className="flex items-center justify-center p-2 sm:p-3 rounded-xl bg-[#0b1326] hover:bg-red-500/20 border border-slate-700 text-red-400 cursor-pointer active:scale-95 transition-colors"
-                    >
-                      <LogOut className="w-4 h-4 sm:w-5 sm:h-5" />
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setShowAuth(true)}
-                    className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2 sm:py-3 rounded-xl hover:brightness-110 text-white text-xs sm:text-base font-black cursor-pointer active:scale-95 transition-all shadow-lg"
-                    style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
-                  >
-                    <User className="w-4 h-4 sm:w-5 sm:h-5" />
-                    <span>Sign In</span>
-                  </button>
-                )}
               </div>
-            </div>
+            )}
+          </aside>
 
-            {/* Mobile Search Bar */}
-            <div className="sm:hidden px-3 pb-2.5">
-              <form onSubmit={(e) => e.preventDefault()} className="flex items-center" role="search">
-                <input
-                  type="text"
-                  aria-label="Search electronics"
-                  placeholder="Search watches, headphones, brands..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-l-xl bg-[#0b1224] text-white placeholder-slate-400 border border-slate-700 border-r-0 focus:border-cyan-400 focus:outline-none text-sm font-semibold"
-                />
+          {/* Main Scroll Container */}
+          <div
+            ref={mainScrollRef}
+            onScroll={handleScroll}
+            className="flex-1 h-full overflow-y-auto overflow-x-hidden pb-20 md:pb-8"
+          >
+            {/* Sticky Header */}
+            <header className="sticky top-0 z-20 bg-[#050914]/90 backdrop-blur-md border-b border-slate-800/90">
+              <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
                 <button
-                  type="submit"
-                  aria-label="Submit search"
-                  className="h-10 px-4 rounded-r-xl text-slate-950 font-black flex items-center justify-center cursor-pointer active:scale-95"
-                  style={{ background: `linear-gradient(to right, ${primaryColor}, #2563eb)` }}
+                  type="button"
+                  onClick={() => mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                  className="flex items-center gap-2 shrink-0 cursor-pointer"
                 >
-                  <Search className="w-5 h-5 stroke-[2.5]" />
-                </button>
-              </form>
-            </div>
-          </header>
-
-          {/* Body Wrapper */}
-          <div className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 py-3 sm:py-5 flex gap-6 relative z-10">
-            {/* FIXED ANIMATED LEFT SIDEBAR (Desktop) */}
-            <motion.aside
-              aria-label="Category Sidebar Navigation"
-              initial={false}
-              animate={{ width: sidebarExpanded ? 255 : 78 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-              onMouseEnter={() => setSidebarExpanded(true)}
-              onMouseLeave={() => setSidebarExpanded(false)}
-              className="hidden lg:flex flex-col justify-between h-full shrink-0 py-4 px-3 z-30 select-none overflow-hidden rounded-3xl bg-[#070c18]/95 border-2 border-slate-800 shadow-[0_0_30px_rgba(0,0,0,0.9)] transform-gpu"
-            >
-              <div>
-                <div className="flex items-center justify-between px-2 pb-4 mb-3 border-b border-slate-800">
-                  <div className="flex items-center gap-3 overflow-hidden">
-                    <motion.span
-                      whileHover={{ rotate: 180 }}
-                      transition={{ duration: 0.4 }}
-                      className="w-10 h-10 shrink-0 flex items-center justify-center rounded-xl text-slate-950"
-                      style={{ background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})` }}
-                    >
-                      <Zap className="w-6 h-6 fill-current" />
-                    </motion.span>
-                    <AnimatePresence>
-                      {sidebarExpanded && (
-                        <motion.span
-                          initial={{ opacity: 0, x: -10 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0, x: -10 }}
-                          transition={{ duration: 0.2 }}
-                          className="font-black tracking-wider text-lg text-white whitespace-nowrap"
-                        >
-                          LORNEX TECH
-                        </motion.span>
-                      )}
-                    </AnimatePresence>
-                  </div>
-
-                  <motion.button
-                    whileHover={{ scale: 1.15 }}
-                    whileTap={{ scale: 0.9 }}
-                    type="button"
-                    aria-label={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
-                    onClick={() => setSidebarExpanded((prev) => !prev)}
-                    className="p-1 text-slate-200 hover:text-cyan-300 cursor-pointer"
+                  <div
+                    className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-950 font-black shadow-lg"
+                    style={{ background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})` }}
                   >
-                    {sidebarExpanded ? <ChevronLeft className="w-6 h-6" /> : <ChevronRight className="w-6 h-6" />}
-                  </motion.button>
+                    <Zap className="w-5 h-5" />
+                  </div>
+                  <span className="font-black text-lg sm:text-xl tracking-wider hidden sm:inline">LORNEX</span>
+                </button>
+
+                {/* Search Bar */}
+                <div className="flex-1 max-w-xl relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search watches, audio, gadgets..."
+                    className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-cyan-400 focus:outline-none text-xs sm:text-sm text-white placeholder-slate-400"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
 
-                <nav className="flex flex-col gap-2">
-                  {CATEGORY_VISUALS.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = selectedCategory === item.name;
-                    return (
-                      <motion.button
-                        key={item.name}
-                        type="button"
-                        whileHover={{ x: 4 }}
-                        whileTap={{ scale: 0.94 }}
-                        transition={{ type: 'spring', stiffness: 400, damping: 25 }}
-                        onClick={() => handleSelectCategory(item.name, true)}
-                        className={`relative flex items-center gap-3.5 px-3.5 py-3 rounded-2xl cursor-pointer text-left transition-colors duration-150 ${
-                          isActive ? 'text-white' : 'text-slate-200 hover:text-white hover:bg-slate-900'
-                        }`}
-                      >
-                        {isActive && (
-                          <motion.div
-                            layoutId="activeSidebarPill"
-                            transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-                            className="absolute inset-0 rounded-2xl bg-[#0e1933] border -z-10"
-                            style={{ borderColor: primaryColor }}
-                          />
-                        )}
-                        <div className="shrink-0">
-                          <Icon
-                            className="w-6 h-6 transition-colors"
-                            style={{ color: isActive ? primaryColor : '#e2e8f0' }}
-                          />
-                        </div>
-                        <AnimatePresence>
-                          {sidebarExpanded && (
-                            <motion.span
-                              initial={{ opacity: 0, x: -8 }}
-                              animate={{ opacity: 1, x: 0 }}
-                              exit={{ opacity: 0, x: -8 }}
-                              transition={{ duration: 0.18 }}
-                              className={`text-lg whitespace-nowrap ${isActive ? 'font-black' : 'font-bold'}`}
-                              style={{ color: isActive ? primaryColor : '#ffffff' }}
-                            >
-                              {item.label}
-                            </motion.span>
-                          )}
-                        </AnimatePresence>
-                      </motion.button>
-                    );
-                  })}
-                </nav>
-              </div>
-
-              <div className="flex flex-col gap-1.5 pt-3 border-t border-slate-800">
-                {user && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileTab('orders');
-                      setProfileOpen(true);
-                    }}
-                    className="flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-slate-100 hover:bg-slate-900 cursor-pointer transition-colors"
-                  >
-                    <Package className="w-6 h-6 shrink-0" style={{ color: primaryColor }} />
-                    {sidebarExpanded && <span className="text-lg font-bold whitespace-nowrap">My Orders</span>}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setWishlistOpen(true)}
-                  className="flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-slate-100 hover:bg-slate-900 cursor-pointer transition-colors"
-                >
-                  <Heart className="w-6 h-6 shrink-0 text-pink-400" />
-                  {sidebarExpanded && (
-                    <span className="text-lg font-bold whitespace-nowrap">Wishlist ({wishlist.length})</span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSupportOpen(true)}
-                  className="flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-slate-100 hover:bg-slate-900 cursor-pointer transition-colors"
-                >
-                  <HelpCircle className="w-6 h-6 shrink-0" style={{ color: secondaryColor }} />
-                  {sidebarExpanded && <span className="text-lg font-bold whitespace-nowrap">Help & Support</span>}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowAdmin(true)}
-                  className="flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-slate-100 hover:bg-slate-900 cursor-pointer transition-colors"
-                >
-                  <LayoutDashboard className="w-6 h-6 shrink-0" style={{ color: primaryColor }} />
-                  {sidebarExpanded && <span className="text-lg font-bold whitespace-nowrap">Admin Panel</span>}
-                </button>
-              </div>
-            </motion.aside>
-
-            {/* SCROLLABLE CONTENT AREA */}
-            <main
-              ref={mainScrollRef}
-              onScroll={handleMainScroll}
-              className="flex-1 min-w-0 h-full overflow-y-auto pr-0.5 sm:pr-1 pb-24 lg:pb-6 flex flex-col gap-6 sm:gap-9 scroll-smooth"
-            >
-              {/* 1. BANNERS OR DEFAULT HERO */}
-              {activeBanner ? (
-                <section
-                  className="relative overflow-hidden rounded-3xl border-2 shadow-2xl shrink-0 min-h-[260px] sm:min-h-[400px] flex items-end p-5 sm:p-10 bg-[#081024]"
-                  style={{ borderColor: primaryColor }}
-                >
-                  <img
-                    src={resolveImageUrl(activeBanner.image || activeBanner.imageUrl)}
-                    alt={activeBanner.title || 'Featured Banner'}
-                    className="absolute inset-0 w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#02040a] via-[#02040a]/65 to-transparent" />
-
-                  <div className="relative z-10 max-w-3xl">
-                    <h1 className="text-2xl sm:text-6xl font-black text-white leading-tight">
-                      {activeBanner.title || 'Next-Gen Electronics'}
-                    </h1>
-                    {(activeBanner.description || activeBanner.subtitle) && (
-                      <p className="mt-2 sm:mt-3 text-sm sm:text-xl text-slate-100 font-semibold">
-                        {activeBanner.description || activeBanner.subtitle}
-                      </p>
-                    )}
+                {/* Header Right Actions */}
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                  {user?.isAdmin && (
                     <button
                       type="button"
-                      onClick={() => handleSelectCategory('All', true)}
-                      className="mt-4 sm:mt-6 inline-flex items-center gap-2 sm:gap-3 px-5 sm:px-8 py-2.5 sm:py-4 rounded-xl text-slate-950 font-black text-sm sm:text-lg uppercase tracking-wider cursor-pointer active:scale-95 transition-all"
-                      style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
+                      onClick={() => setShowAdmin(true)}
+                      className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold cursor-pointer"
                     >
-                      <span>{activeBanner.buttonText || 'Shop Now'}</span>
-                      <ArrowRight className="w-4 h-4 sm:w-6 sm:h-6 stroke-[2.5]" />
+                      <LayoutDashboard className="w-4 h-4" /> Admin
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    aria-label="Wishlist"
+                    onClick={() => setWishlistOpen(true)}
+                    className="hidden sm:flex relative w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 hover:border-pink-400 items-center justify-center cursor-pointer"
+                  >
+                    <Heart className="w-4 h-4 text-pink-400" />
+                    {wishlist.length > 0 && (
+                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-pink-500 text-slate-950 text-[10px] font-black flex items-center justify-center">
+                        {wishlist.length}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Cart"
+                    onClick={() => setCartOpen(true)}
+                    className="relative flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-slate-900 border hover:border-cyan-400 cursor-pointer"
+                    style={{ borderColor: primaryColor }}
+                  >
+                    <ShoppingCart className="w-4 h-4" style={{ color: primaryColor }} />
+                    <span className="text-xs font-black hidden sm:inline">Cart</span>
+                    {cartCount > 0 && (
+                      <span
+                        className="px-1.5 py-0.5 rounded-full text-[10px] font-black text-slate-950"
+                        style={{ backgroundColor: primaryColor }}
+                      >
+                        {cartCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => (user ? setProfileOpen(true) : setShowAuth(true))}
+                    className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-slate-950 text-xs font-black cursor-pointer"
+                    style={{ background: `linear-gradient(to right, ${primaryColor}, #2563eb)` }}
+                  >
+                    <User className="w-4 h-4" />
+                    <span className="hidden sm:inline">{user ? (user.name || 'Account').split(' ')[0] : 'Login'}</span>
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6 sm:space-y-10">
+              {/* Hero Banner */}
+              <section className="relative rounded-3xl overflow-hidden border-2 border-slate-800 shadow-[0_15px_40px_rgba(0,0,0,0.75)] min-h-[220px] sm:min-h-[340px] flex items-end">
+                <img
+                  src={
+                    currentBanner
+                      ? resolveImageUrl(currentBanner.image || currentBanner.imageUrl)
+                      : 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1400&q=90'
+                  }
+                  alt={currentBanner?.title || 'Lornex Flagship Tech'}
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#02040a]/95 via-[#02040a]/75 to-transparent" />
+
+                <div className="relative z-10 p-5 sm:p-10 max-w-2xl">
+                  <span
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#050914]/90 border text-[10px] sm:text-xs font-black uppercase tracking-widest mb-3"
+                    style={{ borderColor: primaryColor, color: primaryColor }}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" /> Next-Gen Electronics
+                  </span>
+                  <h1 className="text-2xl sm:text-5xl font-black tracking-tight leading-tight">
+                    {currentBanner?.title || 'Upgrade Your Everyday Tech With Lornex'}
+                  </h1>
+                  <p className="mt-2 sm:mt-4 text-xs sm:text-base text-slate-300 font-medium max-w-lg">
+                    {currentBanner?.subtitle ||
+                      currentBanner?.description ||
+                      'Flagship AMOLED smartwatches, studio ANC audio, drones, and high-power accessories at direct pricing.'}
+                  </p>
+                  <div className="mt-4 sm:mt-6 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={scrollToCatalog}
+                      className="px-5 py-2.5 sm:px-7 sm:py-3 rounded-xl font-black text-xs sm:text-base text-slate-950 flex items-center gap-2 cursor-pointer active:scale-95 transition-transform shadow-lg"
+                      style={{ background: `linear-gradient(to right, ${primaryColor}, #2563eb)` }}
+                    >
+                      {currentBanner?.ctaText || 'Shop Catalog'} <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSupportSubmitted(false);
+                        setSupportOpen(true);
+                      }}
+                      className="px-4 py-2.5 sm:px-6 sm:py-3 rounded-xl font-bold text-xs sm:text-base bg-white/10 hover:bg-white/15 border border-white/20 cursor-pointer"
+                    >
+                      Need Help?
                     </button>
                   </div>
+                </div>
 
-                  {banners.length > 1 && (
-                    <div className="absolute bottom-5 right-5 z-10 flex items-center gap-2">
-                      {banners.map((b, idx) => (
+                {banners.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Previous banner"
+                      onClick={() => setActiveBannerIdx((prev) => (prev - 1 + banners.length) % banners.length)}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-black/60 border border-white/20 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next banner"
+                      onClick={() => setActiveBannerIdx((prev) => (prev + 1) % banners.length)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-black/60 border border-white/20 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                    <div className="absolute bottom-3 right-4 z-10 flex items-center gap-1.5">
+                      {banners.map((_, idx) => (
                         <button
-                          key={b._id || idx}
+                          key={idx}
                           type="button"
+                          aria-label={`Slide ${idx + 1}`}
                           onClick={() => setActiveBannerIdx(idx)}
-                          aria-label={`Banner ${idx + 1}`}
-                          className={`h-2.5 sm:h-3 rounded-full transition-all cursor-pointer ${
-                            idx === activeBannerIdx ? 'w-7 sm:w-10' : 'w-2.5 sm:w-3 bg-white/40'
+                          className={`h-2 rounded-full transition-all cursor-pointer ${
+                            idx === activeBannerIdx % banners.length ? 'w-6' : 'w-2 bg-white/40'
                           }`}
-                          style={idx === activeBannerIdx ? { backgroundColor: primaryColor } : undefined}
+                          style={idx === activeBannerIdx % banners.length ? { backgroundColor: primaryColor } : undefined}
                         />
                       ))}
                     </div>
-                  )}
-                </section>
-              ) : (
-                <motion.section
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, ease: 'easeOut' }}
-                  className="relative overflow-hidden p-4 sm:p-11 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 items-center rounded-3xl bg-gradient-to-br from-[#081024]/95 via-[#0c142c]/95 to-[#140e2e]/95 border-2 shadow-2xl shrink-0 transform-gpu"
-                  style={{ borderColor: primaryColor }}
-                >
-                  <div className="lg:col-span-7 flex flex-col items-start relative z-10">
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-3 sm:mb-4">
-                      <span
-                        className="px-2.5 py-1 sm:px-4 sm:py-1.5 rounded-full bg-white/10 border text-[11px] sm:text-base font-black tracking-wider uppercase"
-                        style={{ color: primaryColor, borderColor: primaryColor }}
-                      >
-                        UP TO 45% OFF TECH
-                      </span>
-                      <span
-                        className="px-2.5 py-1 sm:px-4 sm:py-1.5 rounded-full bg-white/10 border text-[11px] sm:text-base font-black tracking-wider uppercase"
-                        style={{ color: secondaryColor, borderColor: secondaryColor }}
-                      >
-                        LIMITED TIME DROP
-                      </span>
-                    </div>
+                  </>
+                )}
+              </section>
 
-                    <h1 className="text-2xl sm:text-6xl font-black tracking-tight text-white leading-[1.12]">
-                      Great Tech Finds.
-                      <span className="block mt-1 sm:mt-2" style={{ color: primaryColor }}>
-                        Unbeatable Prices.
-                      </span>
-                    </h1>
-
-                    <p className="mt-2.5 sm:mt-5 max-w-xl text-xs sm:text-xl text-slate-200 leading-relaxed font-semibold">
-                      Shop smarter with flagship AMOLED smart watches, studio ANC headphones, 4K drones, and high-speed
-                      GaN accessories.
+              {/* Deal Countdown Strip */}
+              <section className="rounded-2xl bg-[#080d1a]/95 border border-slate-800 p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div
+                    className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: `${primaryColor}20`, color: primaryColor }}
+                  >
+                    <Zap className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h2 className="text-base sm:text-xl font-black text-white">Flash Tech Drop</h2>
+                    <p className="text-xs sm:text-sm text-slate-400 font-medium">
+                      Use code <strong style={{ color: primaryColor }}>SAVE10</strong> or <strong style={{ color: primaryColor }}>TECH20</strong> at checkout.
                     </p>
+                  </div>
+                </div>
+                <DealCountdown primaryColor={primaryColor} />
+              </section>
 
+              {/* Category Visuals */}
+              <section>
+                <div className="flex items-center justify-between mb-3 sm:mb-4">
+                  <h2 className="text-lg sm:text-2xl font-black">Shop by Category</h2>
+                  {selectedCategory !== 'All' && (
                     <button
                       type="button"
-                      onClick={() => scrollMainTo(document.getElementById('daily-deals'), 20)}
-                      className="mt-4 sm:mt-8 inline-flex items-center gap-2 sm:gap-3 px-5 sm:px-8 py-2.5 sm:py-4 rounded-xl hover:brightness-110 active:scale-95 text-slate-950 font-black text-xs sm:text-lg uppercase tracking-wider shadow-xl cursor-pointer transform-gpu transition-all duration-150"
-                      style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
+                      onClick={() => setSelectedCategory('All')}
+                      className="text-xs sm:text-sm font-bold cursor-pointer hover:underline"
+                      style={{ color: primaryColor }}
                     >
-                      <span>Explore Today&apos;s Deals</span>
-                      <ArrowRight className="w-4 h-4 sm:w-6 sm:h-6 stroke-[2.5]" />
+                      Show All
                     </button>
-                  </div>
-
-                  <div className="lg:col-span-5 grid grid-cols-2 gap-3 sm:gap-4 relative z-10">
-                    <div
-                      onClick={() => handleSelectProduct(DEFAULT_PRODUCTS[1])}
-                      className="p-2.5 sm:p-4 rounded-2xl bg-[#060b16] border-2 shadow-xl flex flex-col justify-between cursor-pointer transform-gpu transition-transform duration-200 hover:-translate-y-1.5 hover:scale-[1.03]"
-                      style={{ borderColor: primaryColor }}
-                    >
-                      <div className="flex items-center justify-between mb-1.5 sm:mb-2">
-                        <span
-                          className="px-2 py-0.5 sm:px-3 sm:py-1 rounded-md text-slate-950 text-[10px] sm:text-sm font-black"
-                          style={{ backgroundColor: primaryColor }}
-                        >
-                          -30%
-                        </span>
-                        <span className="text-[9px] sm:text-sm font-black" style={{ color: primaryColor }}>
-                          TOP RATED
-                        </span>
-                      </div>
-                      <img
-                        src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=600&q=90"
-                        alt="SonicPulse Headphones"
-                        className="w-full h-24 sm:h-36 object-cover rounded-xl"
-                      />
-                      <p className="mt-2 sm:mt-3 font-black truncate text-white text-xs sm:text-lg">SonicPulse ANC</p>
-                      <span className="font-black text-sm sm:text-xl" style={{ color: primaryColor }}>
-                        ₹6,999
-                      </span>
-                    </div>
-
-                    <div
-                      onClick={() => handleSelectProduct(DEFAULT_PRODUCTS[0])}
-                      className="p-2.5 sm:p-4 rounded-2xl bg-[#060b16] border-2 shadow-xl flex flex-col justify-between mt-3 sm:mt-5 cursor-pointer transform-gpu transition-transform duration-200 hover:-translate-y-1.5 hover:scale-[1.03]"
-                      style={{ borderColor: secondaryColor }}
-                    >
-                      <div className="flex items-center justify-between mb-1.5 sm:mb-2">
-                        <span
-                          className="px-2 py-0.5 sm:px-3 sm:py-1 rounded-md text-white text-[10px] sm:text-sm font-black"
-                          style={{ backgroundColor: secondaryColor }}
-                        >
-                          NEW
-                        </span>
-                        <span className="text-[9px] sm:text-sm font-black" style={{ color: secondaryColor }}>
-                          AMOLED
-                        </span>
-                      </div>
-                      <img
-                        src="https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=600&q=90"
-                        alt="ChronoX Pro Watch"
-                        className="w-full h-24 sm:h-36 object-cover rounded-xl"
-                      />
-                      <p className="mt-2 sm:mt-3 font-black truncate text-white text-xs sm:text-lg">ChronoX Pro Watch</p>
-                      <span className="font-black text-sm sm:text-xl" style={{ color: secondaryColor }}>
-                        ₹4,999
-                      </span>
-                    </div>
-                  </div>
-                </motion.section>
-              )}
-
-              {/* 2. SHOP BY CATEGORY */}
-              <section aria-labelledby="category-heading" className="shrink-0">
-                <div className="flex items-center justify-between mb-3.5 sm:mb-5">
-                  <h2 id="category-heading" className="text-xl sm:text-4xl font-black text-white tracking-tight">
-                    Shop By <span style={{ color: primaryColor }}>Category</span>
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectCategory('All', false)}
-                    className="cursor-pointer flex items-center gap-1 text-xs sm:text-lg font-black transition-colors"
-                    style={{ color: primaryColor }}
-                  >
-                    <span>View All</span>
-                    <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5" />
-                  </button>
+                  )}
                 </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 sm:gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
                   {CATEGORY_VISUALS.map((cat) => {
-                    const isSelected = selectedCategory === cat.name;
+                    const Icon = cat.icon;
+                    const active = selectedCategory === cat.name;
                     return (
                       <button
                         key={cat.name}
                         type="button"
-                        onClick={() => handleSelectCategory(cat.name, true)}
-                        className={`group p-2.5 sm:p-4 text-left cursor-pointer flex flex-col rounded-2xl transform-gpu transition-all duration-150 hover:-translate-y-1 active:scale-95 ${
-                          isSelected
-                            ? 'bg-[#0e1933] border-2 shadow-xl'
-                            : 'bg-[#080d1a]/95 border-2 border-slate-800 hover:border-cyan-400/60'
+                        onClick={() => {
+                          setSelectedCategory(cat.name);
+                          scrollToCatalog();
+                        }}
+                        className={`relative h-24 sm:h-32 rounded-2xl overflow-hidden border-2 text-left cursor-pointer group transition-all ${
+                          active ? 'shadow-lg scale-[1.02]' : 'border-slate-800 hover:border-slate-600'
                         }`}
-                        style={isSelected ? { borderColor: primaryColor } : undefined}
+                        style={active ? { borderColor: primaryColor } : undefined}
                       >
-                        <div className="h-20 sm:h-32 w-full overflow-hidden mb-2 sm:mb-3.5 rounded-xl bg-slate-900">
-                          <img
-                            src={cat.image}
-                            alt={cat.label}
-                            loading="lazy"
-                            className="w-full h-full object-cover transform-gpu transition-transform duration-300 group-hover:scale-105"
-                          />
+                        <img
+                          src={cat.image}
+                          alt={cat.label}
+                          loading="lazy"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#02040a]/95 via-[#02040a]/55 to-transparent p-3 flex flex-col justify-end">
+                          <div className="flex items-center gap-1.5">
+                            <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" style={{ color: primaryColor }} />
+                            <span className="text-xs sm:text-sm font-black text-white">{cat.label}</span>
+                          </div>
+                          <span className="text-[10px] sm:text-xs text-slate-300 font-semibold">{cat.subtitle}</span>
                         </div>
-                        <span
-                          className="text-sm sm:text-xl font-black"
-                          style={{ color: isSelected ? primaryColor : '#ffffff' }}
-                        >
-                          {cat.label}
-                        </span>
-                        <span className="text-[11px] sm:text-base font-bold text-slate-300 mt-0.5 sm:mt-1">
-                          {cat.subtitle}
-                        </span>
                       </button>
                     );
                   })}
                 </div>
               </section>
 
-              {/* 3. DAILY DEALS */}
-              {dailyDeals.length > 0 && (
-                <section
-                  id="daily-deals"
-                  className="p-3.5 sm:p-8 rounded-3xl bg-gradient-to-r from-[#070d1f]/95 via-[#0c142d]/95 to-[#130d29]/95 border-2 shadow-xl shrink-0"
-                  style={{ borderColor: secondaryColor }}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6">
-                    <div className="flex items-center gap-2.5 sm:gap-4">
-                      <span
-                        className="w-10 h-10 sm:w-14 sm:h-14 flex items-center justify-center rounded-xl text-slate-950 shadow-lg shrink-0"
-                        style={{ background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})` }}
+              {/* Coupon Cards */}
+              <section>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                  {activeCoupons.map((c) => {
+                    const isCopied = copiedCode === c.code;
+                    return (
+                      <div
+                        key={c.code}
+                        className="rounded-2xl bg-[#080d1a]/95 border border-dashed border-slate-700 p-4 flex items-center justify-between gap-3"
                       >
-                        <Zap className="w-5 h-5 sm:w-7 sm:h-7 fill-current" />
-                      </span>
-                      <div>
-                        <h2 className="text-xl sm:text-4xl font-black text-white">Daily Flash Deals</h2>
-                        <p className="text-xs sm:text-lg font-semibold text-slate-200">
-                          Fresh electronics drops every 24 hours
-                        </p>
-                      </div>
-                    </div>
-
-                    <DealCountdown primaryColor={primaryColor} />
-                  </div>
-
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
-                    {dailyDeals.map((deal) => {
-                      const oldPrice =
-                        deal.originalPrice > deal.price ? deal.originalPrice : Math.round(deal.price * 1.35);
-                      const pct = Math.round(((oldPrice - deal.price) / oldPrice) * 100);
-                      const ratingVal = deal.rating ? Number(deal.rating).toFixed(1) : '4.8';
-                      const isAdded = addedId === deal._id;
-                      return (
-                        <div
-                          key={deal._id}
-                          onClick={() => handleSelectProduct(deal)}
-                          className="group cursor-pointer p-2.5 sm:p-4 rounded-2xl bg-[#080d1a] border-2 border-slate-800 hover:border-cyan-400 flex flex-col justify-between shadow-lg transform-gpu transition-all duration-200 hover:-translate-y-1.5"
-                        >
-                          <div>
-                            <div className="relative h-32 sm:h-48 overflow-hidden mb-2.5 sm:mb-3.5 rounded-xl bg-slate-900">
-                              <img
-                                src={resolveImageUrl(deal.image || deal.mainImage)}
-                                alt={deal.name}
-                                loading="lazy"
-                                className="w-full h-full object-cover transform-gpu transition-transform duration-300 group-hover:scale-105"
-                              />
-                              <span
-                                className="absolute top-2 left-2 px-2 py-0.5 sm:px-3 sm:py-1 rounded-md text-slate-950 text-[10px] sm:text-sm font-black shadow"
-                                style={{ background: `linear-gradient(to right, ${primaryColor}, ${secondaryColor})` }}
-                              >
-                                -{pct}% OFF
-                              </span>
-                            </div>
-
-                            <h3 className="line-clamp-1 text-sm sm:text-xl font-black text-white">{deal.name}</h3>
-
-                            <div className="flex items-center gap-1 mt-1 sm:mt-2">
-                              <Star className="w-3.5 h-3.5 sm:w-5 sm:h-5 fill-cyan-400 text-cyan-400" />
-                              <span className="text-xs sm:text-base font-bold text-slate-200 ml-0.5">({ratingVal})</span>
-                            </div>
-
-                            <div className="flex items-baseline gap-2 mt-2 sm:mt-3">
-                              <span className="text-base sm:text-3xl font-black" style={{ color: primaryColor }}>
-                                ₹{Number(deal.price).toLocaleString('en-IN')}
-                              </span>
-                              <span className="line-through text-[11px] sm:text-lg font-bold text-slate-400">
-                                ₹{oldPrice.toLocaleString('en-IN')}
-                              </span>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                            style={{ backgroundColor: `${primaryColor}20`, color: primaryColor }}
+                          >
+                            <Tag className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-black text-sm sm:text-base text-white truncate">{c.title || c.code}</div>
+                            <div className="text-[11px] sm:text-xs text-slate-400 font-medium truncate">
+                              {c.desc || 'Limited period offer'}
                             </div>
                           </div>
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleAddToCart(deal);
-                            }}
-                            className={`w-full mt-2.5 sm:mt-4 py-2 sm:py-3.5 rounded-xl flex items-center justify-center gap-1.5 sm:gap-2 text-xs sm:text-base font-black cursor-pointer active:scale-95 transition-all duration-150 ${
-                              isAdded ? 'bg-emerald-500 text-slate-950' : 'text-slate-950'
-                            }`}
-                            style={!isAdded ? { background: `linear-gradient(to right, ${primaryColor}, #2563eb)` } : undefined}
-                          >
-                            {isAdded ? (
-                              <>
-                                <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3]" /> Added
-                              </>
-                            ) : (
-                              <>
-                                <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" /> Add
-                              </>
-                            )}
-                          </button>
                         </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCoupon(c.code)}
+                          className="shrink-0 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                          style={{ color: isCopied ? '#34d399' : primaryColor }}
+                        >
+                          {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          {c.code}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
 
-              {/* 4. CATALOG */}
-              <section ref={catalogRef} id="catalog" className="shrink-0">
-                <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-5 pb-3 sm:pb-4 border-b border-slate-800">
+              {/* Product Catalog */}
+              <section ref={catalogRef} className="scroll-mt-20">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                   <div>
-                    <h2 className="text-xl sm:text-4xl font-black text-white">
-                      Popular <span style={{ color: primaryColor }}>Electronics</span>
+                    <h2 className="text-lg sm:text-2xl font-black">
+                      {selectedCategory === 'All' ? 'All Products' : selectedCategory}
                     </h2>
-                    <p className="text-xs sm:text-lg font-semibold text-slate-200 mt-0.5 sm:mt-1">
-                      Showing{' '}
-                      <strong className="font-black" style={{ color: primaryColor }}>
-                        {filteredProducts.length}
-                      </strong>{' '}
-                      verified items
+                    <p className="text-xs sm:text-sm text-slate-400 font-medium">
+                      Showing {filteredProducts.length} items
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                    {hasActiveFilters && (
-                      <button
-                        type="button"
-                        onClick={resetAllFilters}
-                        className="px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/60 text-red-300 text-xs sm:text-sm font-black cursor-pointer active:scale-95"
-                      >
-                        Clear Filters
-                      </button>
-                    )}
-
+                  <div className="flex flex-wrap items-center gap-2">
                     <select
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value)}
-                      aria-label="Sort products"
-                      className="px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#080d1a] border border-slate-700 text-white font-bold text-xs sm:text-base focus:outline-none focus:border-cyan-400 cursor-pointer"
+                      className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
                     >
-                      <option value="newest">Sort: Newest</option>
-                      <option value="popularity">Sort: Popularity</option>
-                      <option value="price_asc">Price: Low to High</option>
-                      <option value="price_desc">Price: High to Low</option>
+                      <option value="newest">Sort: Featured</option>
+                      <option value="price-low">Price: Low to High</option>
+                      <option value="price-high">Price: High to Low</option>
+                      <option value="rating">Top Rated</option>
                     </select>
 
                     <button
                       type="button"
                       onClick={() => setShowFilters((prev) => !prev)}
-                      className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#080d1a] hover:bg-slate-800 border text-xs sm:text-base font-black cursor-pointer"
-                      style={{ color: primaryColor, borderColor: primaryColor }}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs sm:text-sm font-bold cursor-pointer"
                     >
-                      <SlidersHorizontal className="w-4 h-4 sm:w-5 sm:h-5" />
-                      <span>Filters</span>
+                      <SlidersHorizontal className="w-4 h-4" style={{ color: primaryColor }} />
+                      Filters
                     </button>
                   </div>
                 </div>
 
-                {showFilters && (
-                  <div className="mb-5 p-4 sm:p-5 rounded-2xl bg-[#080d1a] border border-slate-700 grid grid-cols-1 sm:grid-cols-2 gap-5">
-                    <div>
-                      <label className="block text-xs sm:text-sm font-black uppercase text-slate-300 mb-2">
-                        Filter by Brand
-                      </label>
-                      <div className="flex flex-wrap gap-2">
-                        {availableBrands.map((b) => (
+                <AnimatePresence>
+                  {showFilters && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="overflow-hidden mb-5"
+                    >
+                      <div className="rounded-2xl bg-[#080d1a]/95 border border-slate-800 p-4 sm:p-5 space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div className="space-y-2">
+                            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                              Brand
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                              {availableBrands.map((brand) => {
+                                const active = selectedBrand === brand;
+                                return (
+                                  <button
+                                    key={brand}
+                                    type="button"
+                                    onClick={() => setSelectedBrand(brand)}
+                                    className={`px-3 py-1 rounded-lg text-xs font-extrabold border cursor-pointer ${
+                                      active
+                                        ? 'text-slate-950 border-transparent'
+                                        : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                                    }`}
+                                    style={active ? { backgroundColor: primaryColor } : undefined}
+                                  >
+                                    {brand}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="w-full sm:w-64 space-y-2">
+                            <div className="flex items-center justify-between text-xs font-extrabold">
+                              <span className="uppercase tracking-wider text-slate-400">Max Price</span>
+                              <span style={{ color: primaryColor }}>
+                                ₹{Number(maxPriceFilter).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={1000}
+                              max={50000}
+                              step={500}
+                              value={maxPriceFilter}
+                              onChange={(e) => setMaxPriceFilter(Number(e.target.value))}
+                              className="w-full accent-cyan-400 cursor-pointer"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end">
                           <button
-                            key={b}
                             type="button"
-                            onClick={() => setSelectedBrand(b)}
-                            className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-black cursor-pointer ${
-                              selectedBrand === b
-                                ? 'text-slate-950'
-                                : 'bg-slate-900 text-slate-200 border border-slate-700'
-                            }`}
-                            style={selectedBrand === b ? { backgroundColor: primaryColor } : undefined}
+                            onClick={handleResetFilters}
+                            className="flex items-center gap-1.5 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
                           >
-                            {b}
+                            <RotateCcw className="w-3.5 h-3.5" /> Reset Filters
                           </button>
-                        ))}
+                        </div>
                       </div>
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between text-xs sm:text-sm font-black uppercase text-slate-300 mb-2">
-                        <span>Max Price</span>
-                        <span style={{ color: primaryColor }}>₹{maxPriceFilter.toLocaleString('en-IN')}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="1000"
-                        max="50000"
-                        step="500"
-                        value={maxPriceFilter}
-                        onChange={(e) => setMaxPriceFilter(Number(e.target.value))}
-                        className="w-full accent-cyan-400 cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Category Tabs */}
-                <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-4 sm:mb-5" role="tablist">
-                  {CATEGORY_VISUALS.map((cat) => {
-                    const isActive = selectedCategory === cat.name;
-                    return (
-                      <button
-                        key={cat.name}
-                        role="tab"
-                        aria-selected={isActive}
-                        onClick={() => handleSelectCategory(cat.name, false)}
-                        className={`px-3.5 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-xs sm:text-base cursor-pointer whitespace-nowrap active:scale-95 transition-all duration-150 ${
-                          isActive
-                            ? 'text-slate-950 font-black shadow-lg'
-                            : 'bg-[#080d1a] text-slate-100 hover:bg-slate-800 border border-slate-700 font-bold'
-                        }`}
-                        style={isActive ? { background: `linear-gradient(to right, ${primaryColor}, #2563eb)` } : undefined}
-                      >
-                        {cat.name}
-                      </button>
-                    );
-                  })}
-                </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
                 {loading ? (
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
-                    {[1, 2, 3, 4].map((n) => (
-                      <div key={n} className="p-3 sm:p-4 rounded-2xl bg-[#080d1a] border border-slate-800 animate-pulse">
-                        <div className="h-36 sm:h-48 mb-3 rounded-xl bg-slate-800" />
-                        <div className="h-5 w-3/4 mb-2 rounded bg-slate-800" />
-                        <div className="h-8 w-full mt-3 rounded bg-slate-800" />
-                      </div>
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                      <div key={i} className="h-72 rounded-2xl bg-slate-900/60 border border-slate-800 animate-pulse" />
                     ))}
                   </div>
                 ) : filteredProducts.length === 0 ? (
-                  <div className="p-8 sm:p-12 rounded-3xl bg-[#080d1a] border border-slate-800 text-center flex flex-col items-center justify-center min-h-[240px]">
-                    <PackageOpen className="w-12 h-12 sm:w-16 sm:h-16 mb-3" style={{ color: primaryColor }} />
-                    <p className="text-lg sm:text-2xl font-black text-white">No matching electronics found</p>
-                    <p className="mt-1.5 text-xs sm:text-lg text-slate-300">
-                      Try clearing your search filter or resetting price/brand filters.
-                    </p>
+                  <div className="rounded-2xl bg-[#080d1a]/95 border border-slate-800 p-10 text-center flex flex-col items-center">
+                    <PackageOpen className="w-12 h-12 text-slate-500 mb-3" />
+                    <h3 className="text-lg font-black text-white">No products match your filter</h3>
+                    <p className="text-sm text-slate-400 mt-1">Try adjusting your search query or price limit.</p>
                     <button
                       type="button"
-                      onClick={resetAllFilters}
-                      className="mt-4 px-5 py-2.5 rounded-xl text-slate-950 font-black text-sm cursor-pointer"
+                      onClick={handleResetFilters}
+                      className="mt-4 px-5 py-2.5 rounded-xl font-black text-slate-950 text-sm cursor-pointer"
                       style={{ backgroundColor: primaryColor }}
                     >
-                      Reset All Filters
+                      Reset Filters
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5 min-h-[300px]">
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
                     {filteredProducts.map((product) => (
                       <ProductCard
                         key={product._id}
@@ -1750,7 +1479,7 @@ function App() {
                         isAdded={addedId === product._id}
                         isWished={wishlist.includes(product._id)}
                         onAddToCart={handleAddToCart}
-                        onToggleWishlist={toggleWishlist}
+                        onToggleWishlist={handleToggleWishlist}
                         onSelectProduct={handleSelectProduct}
                         primaryColor={primaryColor}
                       />
@@ -1759,241 +1488,194 @@ function App() {
                 )}
               </section>
 
-              {/* 5. RECENTLY VIEWED */}
+              {/* Recently Viewed */}
               {recentlyViewedProducts.length > 0 && (
-                <section className="shrink-0">
-                  <div className="flex items-center gap-2.5 sm:gap-3 mb-3.5 sm:mb-5">
-                    <Clock className="w-5 h-5 sm:w-7 sm:h-7" style={{ color: secondaryColor }} />
-                    <h2 className="text-xl sm:text-3xl font-black text-white">Recently Viewed</h2>
-                  </div>
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
-                    {recentlyViewedProducts.map((product) => (
-                      <ProductCard
-                        key={`recent-${product._id}`}
-                        product={product}
-                        isAdded={addedId === product._id}
-                        isWished={wishlist.includes(product._id)}
-                        onAddToCart={handleAddToCart}
-                        onToggleWishlist={toggleWishlist}
-                        onSelectProduct={handleSelectProduct}
-                        primaryColor={primaryColor}
-                      />
+                <section>
+                  <h2 className="text-lg sm:text-2xl font-black mb-3 sm:mb-4 flex items-center gap-2">
+                    <Clock className="w-5 h-5" style={{ color: primaryColor }} /> Recently Viewed
+                  </h2>
+                  <div className="flex gap-3 overflow-x-auto pb-2">
+                    {recentlyViewedProducts.map((item) => (
+                      <button
+                        key={item._id}
+                        type="button"
+                        onClick={() => handleSelectProduct(item)}
+                        className="shrink-0 w-44 rounded-2xl bg-[#080d1a]/95 border border-slate-800 hover:border-cyan-400 overflow-hidden text-left cursor-pointer"
+                      >
+                        <img
+                          src={resolveImageUrl(item.image || item.mainImage)}
+                          alt={item.name}
+                          className="w-full h-24 object-cover"
+                        />
+                        <div className="p-2.5">
+                          <div className="text-xs font-black text-white line-clamp-1">{item.name}</div>
+                          <div className="text-sm font-black mt-0.5" style={{ color: primaryColor }}>
+                            ₹{Number(item.price).toLocaleString('en-IN')}
+                          </div>
+                        </div>
+                      </button>
                     ))}
                   </div>
                 </section>
               )}
 
-              {/* 6. COUPONS */}
-              {storeConfig?.showCoupons !== false && (
-                <section className="p-4 sm:p-8 rounded-3xl bg-[#080d1a]/95 border-2 border-slate-800 shadow-xl shrink-0">
-                  <div className="flex items-center gap-2.5 sm:gap-3 mb-4 sm:mb-6">
-                    <Tag className="w-5 h-5 sm:w-7 sm:h-7" style={{ color: primaryColor }} />
-                    <h2 className="text-xl sm:text-3xl font-black text-white">Grab Your Coupons</h2>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5">
-                    {DEFAULT_COUPONS.map((c) => {
-                      const isCopied = copiedCode === c.code;
-                      return (
-                        <div
-                          key={c.code}
-                          className="p-3.5 sm:p-5 rounded-2xl bg-[#04070f] border-2 border-dashed flex items-center justify-between gap-3 transform-gpu transition-transform duration-150 hover:-translate-y-1"
-                          style={{ borderColor: primaryColor }}
-                        >
-                          <div>
-                            <span
-                              className="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-md bg-white/10 text-xs sm:text-base font-black inline-block mb-1 sm:mb-2"
-                              style={{ color: primaryColor }}
-                            >
-                              {c.code}
-                            </span>
-                            <div className="text-lg sm:text-2xl font-black text-white">{c.title}</div>
-                            <div className="text-xs sm:text-base font-bold text-slate-300 mt-0.5">{c.desc}</div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => handleCopyCoupon(c)}
-                            className="px-3.5 sm:px-5 py-2 sm:py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border text-xs sm:text-base font-black flex items-center gap-1.5 sm:gap-2 cursor-pointer shrink-0 active:scale-95 transition-all"
-                            style={{ color: primaryColor, borderColor: primaryColor }}
-                          >
-                            {isCopied ? (
-                              <>
-                                <Check className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" /> Applied
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-4 h-4 sm:w-5 sm:h-5" /> Apply
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-
-              {/* 7. FOOTER */}
-              <footer className="mt-2 py-5 sm:py-8 px-4 sm:px-6 rounded-3xl bg-[#050914]/95 border border-slate-800 text-slate-200 shrink-0">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pb-6 border-b border-slate-800">
-                  <div>
-                    <span className="text-xl sm:text-3xl font-black tracking-wider block" style={{ color: primaryColor }}>
-                      LORNEX.
-                    </span>
-                    <p className="mt-2 text-xs sm:text-base text-slate-300 font-medium">
-                      Flagship Electronics, Smart Watches & Next-Gen Tech Accessories with 1-Year Official Warranty.
-                    </p>
-                  </div>
-
-                  <div>
-                    <h4 className="text-sm sm:text-lg font-black text-white mb-2.5 sm:mb-3">Policies & Info</h4>
-                    <div className="flex flex-wrap gap-2 sm:gap-3 text-xs sm:text-sm font-bold">
-                      {[
-                        { label: 'About Us', key: 'aboutUs' },
-                        { label: 'Privacy Policy', key: 'privacyPolicy' },
-                        { label: 'Terms & Conditions', key: 'termsConditions' },
-                        { label: 'Return & Refund', key: 'returnPolicy' },
-                        { label: 'Shipping Policy', key: 'shippingPolicy' },
-                      ].map((item) => (
-                        <button
-                          key={item.key}
-                          type="button"
-                          onClick={() =>
-                            setCmsModalData({
-                              title: item.label,
-                              content:
-                                storeConfig?.cmsPages?.[item.key] ||
-                                'LORNEX Official Policy — 100% Genuine Products & Fast Support.',
-                            })
-                          }
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 cursor-pointer"
-                        >
-                          {item.label}
-                        </button>
-                      ))}
+              {/* Trust Strip */}
+              <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                {[
+                  { icon: Truck, title: 'Free Delivery', desc: 'Orders above ₹999' },
+                  { icon: ShieldCheck, title: '1 Year Warranty', desc: 'Verified tech quality' },
+                  { icon: RotateCcw, title: 'Easy Returns', desc: '7-day replacement window' },
+                  { icon: Phone, title: 'Direct Support', desc: SUPPORT_PHONE_DISPLAY },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div
+                      key={item.title}
+                      className="rounded-2xl bg-[#080d1a]/95 border border-slate-800 p-4 flex items-center gap-3"
+                    >
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: `${primaryColor}20`, color: primaryColor }}
+                      >
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-black text-white">{item.title}</div>
+                        <div className="text-[11px] text-slate-400 truncate">{item.desc}</div>
+                      </div>
                     </div>
-                  </div>
-
-                  <div>
-                    <h4 className="text-sm sm:text-lg font-black text-white mb-2.5 sm:mb-3">Customer Support</h4>
-                    <p className="text-xs sm:text-base font-bold text-white mb-3">
-                      Phone & WhatsApp: <span style={{ color: primaryColor }}>{SUPPORT_PHONE_DISPLAY}</span>
-                    </p>
-                    <div className="flex flex-wrap gap-2 sm:gap-3">
-                      <a
-                        href={whatsappLink}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500 text-emerald-300 font-bold text-xs sm:text-sm"
-                      >
-                        <MessageCircle className="w-4 h-4" /> WhatsApp
-                      </a>
-                      <a
-                        href={callLink}
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-600/20 border border-cyan-500 text-cyan-300 font-bold text-xs sm:text-sm"
-                      >
-                        <Phone className="w-4 h-4" /> Call
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => setSupportOpen(true)}
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-600/20 border border-purple-500 text-purple-300 font-bold text-xs sm:text-sm cursor-pointer"
-                      >
-                        <HelpCircle className="w-4 h-4" /> Raise Ticket
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-4 sm:pt-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-base font-extrabold">
-                  <span className="text-slate-400">
-                    © {new Date().getFullYear()} LORNEX Technologies. All rights reserved.
-                  </span>
-                  <div className="flex items-center gap-4 sm:gap-6">
-                    <span className="flex items-center gap-1.5 text-white">
-                      <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: primaryColor }} /> Secure Checkout
-                    </span>
-                    <span className="flex items-center gap-1.5 text-white">
-                      <Truck className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: secondaryColor }} /> Express Delivery
-                    </span>
-                  </div>
-                </div>
-              </footer>
+                  );
+                })}
+              </section>
             </main>
+
+            {/* Footer */}
+            <footer className="mt-10 border-t border-slate-800 bg-[#050914] px-4 sm:px-8 py-8">
+              <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                <div>
+                  <div className="flex items-center gap-2 font-black text-lg tracking-wider" style={{ color: primaryColor }}>
+                    <Zap className="w-5 h-5" /> LORNEX
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">
+                    © {new Date().getFullYear()} Lornex Store. All rights reserved.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-4 text-xs font-bold text-slate-300">
+                  <button
+                    type="button"
+                    onClick={() => openCmsModal('About Lornex', 'Lornex delivers curated smartwatches, studio audio, gadgets, and fast-charging accessories across India.')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    About
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openCmsModal('Privacy Policy', 'Your account, order, and address details are used strictly to process deliveries and support inquiries.')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Privacy Policy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openCmsModal('Returns & Refunds', 'Eligible unopened or defective items can be exchanged or returned within 7 days of delivery.')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Returns
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openCmsModal('Terms of Service', 'All prices are listed in INR. Coupon eligibility is validated at checkout.')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Terms
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <a
+                    href={`tel:${SUPPORT_PHONE}`}
+                    className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Phone className="w-3.5 h-3.5" style={{ color: primaryColor }} /> Call
+                  </a>
+                  <a
+                    href={`https://wa.me/${SUPPORT_WHATSAPP}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                  </a>
+                </div>
+              </div>
+            </footer>
           </div>
 
-          {/* BACK TO TOP */}
-          <AnimatePresence>
-            {showScrollTop && (
-              <motion.button
-                initial={{ opacity: 0, scale: 0.7 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.7 }}
-                type="button"
-                onClick={scrollToTop}
-                aria-label="Back to top"
-                className="fixed bottom-20 lg:bottom-8 right-4 sm:right-8 z-30 w-11 h-11 rounded-full bg-[#0b1326]/95 border-2 shadow-xl flex items-center justify-center cursor-pointer active:scale-90"
-                style={{ borderColor: primaryColor, color: primaryColor }}
-              >
-                <ArrowUp className="w-5 h-5 stroke-[2.5]" />
-              </motion.button>
-            )}
-          </AnimatePresence>
-
-          {/* MOBILE BOTTOM NAV */}
-          <nav
-            aria-label="Mobile Navigation"
-            className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#060b16]/95 backdrop-blur-md border-t border-slate-800 px-2 py-2 flex items-center justify-around shadow-[0_-8px_25px_rgba(0,0,0,0.8)]"
-          >
+          {/* Mobile Bottom Navigation */}
+          <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-[#050914]/95 backdrop-blur-md border-t border-slate-800 flex items-center justify-around px-2">
             <button
               type="button"
-              onClick={scrollToTop}
-              className="flex flex-col items-center gap-1 px-3 py-1 text-[11px] font-bold text-slate-200 active:scale-90 transition-transform"
-              style={{ color: selectedCategory === 'All' ? primaryColor : undefined }}
+              onClick={() => {
+                setSelectedCategory('All');
+                mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="flex flex-col items-center gap-0.5 text-slate-300 cursor-pointer"
             >
-              <Home className="w-5 h-5" />
-              <span>Home</span>
+              <Home className="w-5 h-5" style={{ color: primaryColor }} />
+              <span className="text-[10px] font-bold">Home</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectCategory('All', true)}
-              className="flex flex-col items-center gap-1 px-3 py-1 text-[11px] font-bold text-slate-200 active:scale-90 transition-transform"
-            >
-              <Cpu className="w-5 h-5" />
-              <span>Catalog</span>
-            </button>
-
             <button
               type="button"
               onClick={() => setWishlistOpen(true)}
-              className="relative flex flex-col items-center gap-1 px-3 py-1 text-[11px] font-bold text-slate-200 active:scale-90 transition-transform"
+              className="relative flex flex-col items-center gap-0.5 text-slate-300 cursor-pointer"
             >
-              <Heart className={`w-5 h-5 ${wishlist.length > 0 ? 'text-pink-400 fill-pink-400' : ''}`} />
-              <span>Wishlist</span>
+              <Heart className="w-5 h-5 text-pink-400" />
+              <span className="text-[10px] font-bold">Saved</span>
+              {wishlist.length > 0 && (
+                <span className="absolute -top-1 right-0 min-w-[16px] h-4 px-1 rounded-full bg-pink-500 text-slate-950 text-[9px] font-black flex items-center justify-center">
+                  {wishlist.length}
+                </span>
+              )}
             </button>
-
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className="relative flex flex-col items-center gap-1 px-3 py-1 text-[11px] font-bold text-slate-200 active:scale-90 transition-transform"
+              className="relative flex flex-col items-center gap-0.5 text-slate-300 cursor-pointer"
             >
               <ShoppingCart className="w-5 h-5" style={{ color: primaryColor }} />
-              <span>Cart ({totalItems})</span>
+              <span className="text-[10px] font-bold">Cart</span>
+              {cartCount > 0 && (
+                <span
+                  className="absolute -top-1 right-0 min-w-[16px] h-4 px-1 rounded-full text-slate-950 text-[9px] font-black flex items-center justify-center"
+                  style={{ backgroundColor: primaryColor }}
+                >
+                  {cartCount}
+                </span>
+              )}
             </button>
-
+            <button
+              type="button"
+              onClick={() => {
+                setSupportSubmitted(false);
+                setSupportOpen(true);
+              }}
+              className="flex flex-col items-center gap-0.5 text-slate-300 cursor-pointer"
+            >
+              <HelpCircle className="w-5 h-5 text-sky-400" />
+              <span className="text-[10px] font-bold">Help</span>
+            </button>
             <button
               type="button"
               onClick={() => (user ? setProfileOpen(true) : setShowAuth(true))}
-              className="flex flex-col items-center gap-1 px-3 py-1 text-[11px] font-bold text-slate-200 active:scale-90 transition-transform"
+              className="flex flex-col items-center gap-0.5 text-slate-300 cursor-pointer"
             >
-              <User className="w-5 h-5" />
-              <span>{user ? 'Account' : 'Sign In'}</span>
+              <User className="w-5 h-5 text-emerald-400" />
+              <span className="text-[10px] font-bold">{user ? 'Profile' : 'Login'}</span>
             </button>
           </nav>
 
-          {/* CART DRAWER */}
+          {/* Cart Drawer */}
           <AnimatePresence>
             {cartOpen && (
               <>
@@ -2002,147 +1684,166 @@ function App() {
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   onClick={() => setCartOpen(false)}
-                  className="fixed inset-0 z-50 bg-black/80"
+                  className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40"
                 />
                 <motion.aside
                   initial={{ x: '100%' }}
                   animate={{ x: 0 }}
                   exit={{ x: '100%' }}
                   transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-                  aria-label="Shopping Cart Drawer"
-                  className="fixed top-0 right-0 bottom-0 w-full max-w-md z-50 flex flex-col bg-[#080d1a] border-l-2 shadow-2xl text-white transform-gpu"
-                  style={{ borderColor: primaryColor }}
+                  className="fixed top-0 right-0 bottom-0 w-full max-w-md bg-[#050914] border-l border-slate-800 z-50 flex flex-col shadow-2xl"
                 >
-                  <div className="p-5 flex items-center justify-between border-b border-slate-800">
-                    <div className="flex items-center gap-3">
-                      <ShoppingCart className="w-7 h-7" style={{ color: primaryColor }} />
-                      <h2 className="text-2xl font-black text-white">Your Cart ({totalItems})</h2>
+                  <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between shrink-0">
+                    <div className="flex items-center gap-2">
+                      <ShoppingCart className="w-5 h-5" style={{ color: primaryColor }} />
+                      <h2 className="text-lg font-black">Your Cart ({cartCount})</h2>
                     </div>
                     <button
                       type="button"
                       onClick={() => setCartOpen(false)}
-                      className="p-2.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white cursor-pointer"
+                      className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center cursor-pointer hover:border-slate-500"
                     >
-                      <X className="w-6 h-6" />
+                      <X className="w-5 h-5" />
                     </button>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-4">
+                  <div className="flex-1 overflow-y-auto p-4 space-y-4">
                     {cart.length === 0 ? (
-                      <div className="my-auto text-center p-6">
-                        <PackageOpen className="w-16 h-16 mx-auto mb-3" style={{ color: primaryColor }} />
-                        <p className="text-2xl font-black text-white">Your cart is empty</p>
+                      <div className="py-12 text-center flex flex-col items-center">
+                        <ShoppingCart className="w-12 h-12 text-slate-600 mb-3" />
+                        <p className="text-base font-black text-white">Your cart is empty</p>
+                        <p className="text-xs text-slate-400 mt-1">Explore the catalog and add your favorites.</p>
                       </div>
                     ) : (
-                      cart.map((item) => (
-                        <div
-                          key={`${item._id}-${item.selectedColour}-${item.selectedSize}`}
-                          className="p-4 rounded-2xl bg-[#04070f] border border-slate-800 flex items-center gap-4"
-                        >
-                          <img
-                            src={resolveImageUrl(item.image || item.mainImage)}
-                            alt={item.name}
-                            className="w-20 h-20 object-cover rounded-xl shrink-0"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <h4 className="truncate text-lg font-black text-white">{item.name}</h4>
-                            {(item.selectedColour || item.selectedSize) && (
-                              <p className="text-xs font-bold text-slate-400">
-                                {item.selectedColour} {item.selectedSize && `• ${item.selectedSize}`}
-                              </p>
-                            )}
-                            <div className="text-xl font-black mt-1" style={{ color: primaryColor }}>
-                              ₹{(item.price * item.qty).toLocaleString('en-IN')}
-                            </div>
-                            <div className="flex items-center justify-between mt-2.5">
-                              <div className="flex items-center gap-2.5">
+                      cart.map((item) => {
+                        const qty = Number(item.qty || item.quantity || 1);
+                        return (
+                          <div
+                            key={item._id}
+                            className="rounded-2xl bg-[#080d1a] border border-slate-800 p-3 flex gap-3"
+                          >
+                            <img
+                              src={resolveImageUrl(item.image || item.mainImage)}
+                              alt={item.name}
+                              className="w-20 h-20 rounded-xl object-cover shrink-0 bg-slate-950"
+                            />
+                            <div className="flex-1 min-w-0 flex flex-col justify-between">
+                              <div className="flex items-start justify-between gap-2">
+                                <h3 className="text-sm font-black text-white line-clamp-1">{item.name}</h3>
                                 <button
                                   type="button"
-                                  onClick={() => updateCartQty(item._id, -1)}
-                                  className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-pointer"
+                                  aria-label="Remove item"
+                                  onClick={() => removeFromCart(item._id)}
+                                  className="text-slate-500 hover:text-red-400 cursor-pointer"
                                 >
-                                  <Minus className="w-4 h-4" />
-                                </button>
-                                <span className="text-lg font-black">{item.qty}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => updateCartQty(item._id, 1)}
-                                  className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-pointer"
-                                >
-                                  <Plus className="w-4 h-4" />
+                                  <Trash2 className="w-4 h-4" />
                                 </button>
                               </div>
 
-                              <button
-                                type="button"
-                                onClick={() => handleSaveForLater(item)}
-                                className="text-xs font-bold text-cyan-400 hover:underline flex items-center gap-1 cursor-pointer"
-                              >
-                                <Bookmark className="w-3.5 h-3.5" /> Save for later
-                              </button>
+                              <div className="text-base font-black" style={{ color: primaryColor }}>
+                                ₹{(Number(item.price || 0) * qty).toLocaleString('en-IN')}
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 mt-1">
+                                <div className="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCartQty(item._id, qty - 1)}
+                                    className="p-1 hover:text-cyan-400 cursor-pointer"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <span className="text-xs font-black min-w-[16px] text-center">{qty}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCartQty(item._id, qty + 1)}
+                                    className="p-1 hover:text-cyan-400 cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveForLater(item)}
+                                  className="text-[11px] font-bold text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Bookmark className="w-3.5 h-3.5" /> Save for later
+                                </button>
+                              </div>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => updateCartQty(item._id, -item.qty)}
-                            className="p-2 text-red-400 hover:text-red-300 cursor-pointer"
-                          >
-                            <Trash2 className="w-5 h-5" />
-                          </button>
-                        </div>
-                      ))
+                        );
+                      })
                     )}
 
+                    {/* Saved For Later */}
                     {savedForLater.length > 0 && (
-                      <div className="mt-4 pt-4 border-t border-slate-800">
-                        <h3 className="text-base font-black text-slate-300 mb-3">
+                      <div className="pt-4 border-t border-slate-800 space-y-3">
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
                           Saved for Later ({savedForLater.length})
                         </h3>
-                        <div className="flex flex-col gap-3">
-                          {savedForLater.map((item) => (
-                            <div
-                              key={`saved-${item._id}`}
-                              className="p-3 rounded-xl bg-[#04070f] border border-slate-800 flex items-center justify-between gap-3"
-                            >
+                        {savedForLater.map((item) => (
+                          <div
+                            key={item._id}
+                            className="rounded-xl bg-[#080d1a]/80 border border-slate-800 p-2.5 flex items-center justify-between gap-2"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={resolveImageUrl(item.image || item.mainImage)}
+                                alt={item.name}
+                                className="w-11 h-11 rounded-lg object-cover shrink-0"
+                              />
                               <div className="min-w-0">
-                                <p className="truncate font-bold text-white text-sm">{item.name}</p>
-                                <span className="text-sm font-black" style={{ color: primaryColor }}>
-                                  ₹{Number(item.price).toLocaleString('en-IN')}
-                                </span>
+                                <div className="text-xs font-bold text-white truncate">{item.name}</div>
+                                <div className="text-xs font-black" style={{ color: primaryColor }}>
+                                  ₹{Number(item.price || 0).toLocaleString('en-IN')}
+                                </div>
                               </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => handleMoveToCart(item)}
-                                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-black text-cyan-300 cursor-pointer shrink-0"
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-black text-slate-950 cursor-pointer"
+                                style={{ backgroundColor: primaryColor }}
                               >
-                                Move to Cart
+                                Move
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeFromSaved(item._id)}
+                                className="p-1 text-slate-500 hover:text-red-400 cursor-pointer"
+                              >
+                                <X className="w-4 h-4" />
                               </button>
                             </div>
-                          ))}
-                        </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
 
+                  {/* Cart Footer */}
                   {cart.length > 0 && (
-                    <div className="p-5 border-t border-slate-800 bg-[#04070f]">
-                      <div className="flex gap-2 mb-3">
+                    <div className="p-4 border-t border-slate-800 bg-[#080d1a] shrink-0">
+                      <div className="flex gap-2 mb-2">
                         <input
                           type="text"
-                          placeholder="Enter Coupon (e.g. SAVE10)"
                           value={couponInput}
                           onChange={(e) => setCouponInput(e.target.value)}
-                          className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#0b1224] border border-slate-700 text-white text-sm font-bold uppercase focus:outline-none focus:border-cyan-400"
+                          placeholder="Enter Coupon (e.g. SAVE10)"
+                          className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 uppercase"
                         />
                         <button
                           type="button"
-                          onClick={() => handleApplyCouponCode(couponInput)}
-                          className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-black cursor-pointer"
-                          style={{ color: primaryColor }}
+                          onClick={handleApplyCoupon}
+                          className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-black text-white cursor-pointer"
                         >
                           Apply
                         </button>
                       </div>
+
                       {couponError && <p className="text-xs text-red-400 font-bold mb-2">{couponError}</p>}
 
                       {appliedCoupon && (
@@ -2150,8 +1851,16 @@ function App() {
                           className="flex items-center justify-between mb-3 px-4 py-2 rounded-xl bg-white/10 border text-sm"
                           style={{ borderColor: primaryColor }}
                         >
-                          <span className="font-black" style={{ color: primaryColor }}>
+                          <span className="font-black flex items-center gap-1.5" style={{ color: primaryColor }}>
                             Coupon: {appliedCoupon.code}
+                            <button
+                              type="button"
+                              aria-label="Remove coupon"
+                              onClick={handleRemoveCoupon}
+                              className="text-slate-300 hover:text-red-400 cursor-pointer"
+                            >
+                              <XCircle className="w-4 h-4" />
+                            </button>
                           </span>
                           <span className="text-emerald-400 font-black">
                             -₹{discountAmount.toLocaleString('en-IN')}
@@ -2159,5 +1868,592 @@ function App() {
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between mb-4">
-     
+                      <div className="space-y-1.5 text-xs font-bold text-slate-300 mb-3">
+                        <div className="flex items-center justify-between">
+                          <span>Subtotal</span>
+                          <span>₹{cartSubtotal.toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span>Shipping</span>
+                          <span className={shippingFee === 0 ? 'text-emerald-400' : ''}>
+                            {shippingFee === 0 ? 'FREE' : `₹${shippingFee.toLocaleString('en-IN')}`}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between mb-4 pt-2 border-t border-slate-800">
+                        <span className="text-sm font-bold text-slate-200">Total Amount</span>
+                        <span className="text-2xl font-black tracking-tight" style={{ color: primaryColor }}>
+                          ₹{Number(cartTotal).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCartOpen(false);
+                          setCheckoutOpen(true);
+                        }}
+                        className="w-full py-3.5 rounded-xl font-black text-slate-950 flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-transform shadow-lg"
+                        style={{ background: `linear-gradient(to right, ${primaryColor}, #2563eb)` }}
+                      >
+                        Proceed to Checkout <ArrowRight className="w-5 h-5" />
+                      </button>
+
+                      <p className="mt-2.5 text-center text-[11px] font-semibold text-slate-400 flex items-center justify-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                        Secure Checkout • Fast Dispatch
+                      </p>
+                    </div>
+                  )}
+                </motion.aside>
+              </>
+            )}
+          </AnimatePresence>
+
+          {/* Wishlist Drawer */}
+          <AnimatePresence>
+            {wishlistOpen && (
+              <>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setWishlistOpen(false)}
+                  className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40"
+                />
+                <motion.aside
+                  initial={{ x: '100%' }}
+                  animate={{ x: 0 }}
+                  exit={{ x: '100%' }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+                  className="fixed top-0 right-0 bottom-0 w-full max-w-md bg-[#050914] border-l border-slate-800 z-50 flex flex-col shadow-2xl"
+                >
+                  <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                    <h2 className="text-lg font-black flex items-center gap-2">
+                      <Heart className="w-5 h-5 text-pink-400 fill-pink-400" /> Wishlist ({wishlistProducts.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setWishlistOpen(false)}
+                      className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                    {wishlistProducts.length === 0 ? (
+                      <div className="py-14 text-center text-slate-400">
+                        <Heart className="w-10 h-10 mx-auto mb-2 text-slate-600" />
+                        <p className="text-sm font-bold">No items saved yet.</p>
+                      </div>
+                    ) : (
+                      wishlistProducts.map((item) => (
+                        <div
+                          key={item._id}
+                          className="rounded-2xl bg-[#080d1a] border border-slate-800 p-3 flex items-center gap-3"
+                        >
+                          <img
+                            src={resolveImageUrl(item.image || item.mainImage)}
+                            alt={item.name}
+                            className="w-16 h-16 rounded-xl object-cover shrink-0"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <h3 className="text-sm font-black text-white truncate">{item.name}</h3>
+                            <p className="text-sm font-black" style={{ color: primaryColor }}>
+                              ₹{Number(item.price).toLocaleString('en-IN')}
+                            </p>
+                          </div>
+                          <div className="flex flex-col gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleAddToCart(item, 1);
+                                setWishlistOpen(false);
+                                setCartOpen(true);
+                              }}
+                              className="px-3 py-1 rounded-lg text-[11px] font-black text-slate-950 cursor-pointer"
+                              style={{ backgroundColor: primaryColor }}
+                            >
+                              Add
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleWishlist(item._id)}
+                              className="px-3 py-1 rounded-lg bg-slate-900 text-[11px] font-bold text-slate-300 cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </motion.aside>
+              </>
+            )}
+          </AnimatePresence>
+
+          {/* Profile Drawer */}
+          <AnimatePresence>
+            {profileOpen && (
+              <>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setProfileOpen(false)}
+                  className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40"
+                />
+                <motion.aside
+                  initial={{ x: '100%' }}
+                  animate={{ x: 0 }}
+                  exit={{ x: '100%' }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+                  className="fixed top-0 right-0 bottom-0 w-full max-w-md bg-[#050914] border-l border-slate-800 z-50 flex flex-col shadow-2xl"
+                >
+                  <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                    <div>
+                      <h2 className="text-lg font-black text-white">{user?.name || 'My Account'}</h2>
+                      <p className="text-xs text-slate-400">{user?.email || user?.mobile || ''}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setProfileOpen(false)}
+                      className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="flex border-b border-slate-800 px-3 pt-2 gap-1">
+                    {[
+                      { id: 'orders', label: 'Orders', icon: Package },
+                      { id: 'profile', label: 'Profile', icon: User },
+                      { id: 'addresses', label: 'Addresses', icon: MapPin },
+                    ].map((t) => {
+                      const Icon = t.icon;
+                      const active = profileTab === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setProfileTab(t.id)}
+                          className={`flex-1 py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
+                            active ? 'text-white' : 'border-transparent text-slate-400'
+                          }`}
+                          style={active ? { borderColor: primaryColor, color: primaryColor } : undefined}
+                        >
+                          <Icon className="w-3.5 h-3.5" /> {t.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                    {profileTab === 'orders' && (
+                      <>
+                        {userOrders.length === 0 ? (
+                          <div className="py-12 text-center text-slate-400">
+                            <PackageOpen className="w-10 h-10 mx-auto mb-2 text-slate-600" />
+                            <p className="text-sm font-bold">No orders found yet.</p>
+                          </div>
+                        ) : (
+                          userOrders.map((order, idx) => (
+                            <div
+                              key={order._id || idx}
+                              className="rounded-2xl bg-[#080d1a] border border-slate-800 p-4 space-y-2"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-black text-slate-300">
+                                  #{String(order._id || idx + 1).slice(-6).toUpperCase()}
+                                </span>
+                                <span
+                                  className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400"
+                                >
+                                  {order.status || 'Confirmed'}
+                                </span>
+                              </div>
+                              <div className="text-sm font-black" style={{ color: primaryColor }}>
+                                ₹{Number(order.totalPrice || order.totalAmount || 0).toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </>
+                    )}
+
+                    {profileTab === 'profile' && (
+                      <form onSubmit={handleUpdateProfile} className="space-y-4">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-400 mb-1">Full Name</label>
+                          <input
+                            type="text"
+                            value={editProfileData.name}
+                            onChange={(e) => setEditProfileData((p) => ({ ...p, name: e.target.value }))}
+                            className="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-cyan-400"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-400 mb-1">Mobile Number</label>
+                          <input
+                            type="tel"
+                            value={editProfileData.mobile}
+                            onChange={(e) => setEditProfileData((p) => ({ ...p, mobile: e.target.value }))}
+                            className="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-cyan-400"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="w-full py-2.5 rounded-xl font-black text-slate-950 text-sm cursor-pointer"
+                          style={{ backgroundColor: primaryColor }}
+                        >
+                          Save Changes
+                        </button>
+                        {user?.isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProfileOpen(false);
+                              setShowAdmin(true);
+                            }}
+                            className="w-full py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <LayoutDashboard className="w-4 h-4" /> Open Admin Dashboard
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleLogout}
+                          className="w-full py-2.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-400 font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <LogOut className="w-4 h-4" /> Logout
+                        </button>
+                      </form>
+                    )}
+
+                    {profileTab === 'addresses' && (
+                      <div className="space-y-4">
+                        {(user?.addresses || []).map((addr, idx) => (
+                          <div
+                            key={addr.id || idx}
+                            className="rounded-xl bg-[#080d1a] border border-slate-800 p-3 flex items-start justify-between gap-2"
+                          >
+                            <div className="text-xs text-slate-300 space-y-0.5">
+                              <div className="font-black text-white">{addr.fullName}</div>
+                              <div>{addr.houseStreet}</div>
+                              <div>
+                                {addr.city}, {addr.state} - {addr.pincode}
+                              </div>
+                              <div className="text-slate-400">{addr.phone}</div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAddress(idx)}
+                              className="text-slate-500 hover:text-red-400 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+
+                        <form onSubmit={handleAddAddress} className="space-y-2.5 pt-2 border-t border-slate-800">
+                          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                            Add New Address
+                          </h3>
+                          <input
+                            type="text"
+                            placeholder="Full Name"
+                            value={newAddress.fullName}
+                            onChange={(e) => setNewAddress((a) => ({ ...a, fullName: e.target.value }))}
+                            className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                          />
+                          <input
+                            type="tel"
+                            placeholder="Phone Number"
+                            value={newAddress.phone}
+                            onChange={(e) => setNewAddress((a) => ({ ...a, phone: e.target.value }))}
+                            className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                          />
+                          <input
+                            type="text"
+                            placeholder="House / Street / Area"
+                            value={newAddress.houseStreet}
+                            onChange={(e) => setNewAddress((a) => ({ ...a, houseStreet: e.target.value }))}
+                            className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                          />
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              placeholder="City"
+                              value={newAddress.city}
+                              onChange={(e) => setNewAddress((a) => ({ ...a, city: e.target.value }))}
+                              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Pincode"
+                              value={newAddress.pincode}
+                              onChange={(e) => setNewAddress((a) => ({ ...a, pincode: e.target.value }))}
+                              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            className="w-full py-2.5 rounded-xl font-black text-slate-950 text-xs cursor-pointer"
+                            style={{ backgroundColor: primaryColor }}
+                          >
+                            Save Address
+                          </button>
+                        </form>
+                      </div>
+                    )}
+                  </div>
+                </motion.aside>
+              </>
+            )}
+          </AnimatePresence>
+
+          {/* Support Modal */}
+          <AnimatePresence>
+            {supportOpen && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+                onClick={() => setSupportOpen(false)}
+              >
+                <motion.div
+                  initial={{ scale: 0.95, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.95, opacity: 0 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-lg rounded-3xl bg-[#080d1a] border border-slate-800 p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+                >
+                  <div className="flex items-center justify-between mb-4">
+                    <h2 className="text-lg font-black flex items-center gap-2">
+                      <HelpCircle className="w-5 h-5" style={{ color: primaryColor }} /> Customer Support
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setSupportOpen(false)}
+                      className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 mb-5">
+                    <a
+                      href={`tel:${SUPPORT_PHONE}`}
+                      className="p-3 rounded-2xl bg-slate-900 border border-slate-700 hover:border-cyan-400 flex flex-col items-center text-center gap-1"
+                    >
+                      <Phone className="w-5 h-5" style={{ color: primaryColor }} />
+                      <span className="text-xs font-black text-white">Call Us</span>
+                      <span className="text-[11px] text-slate-400">{SUPPORT_PHONE_DISPLAY}</span>
+                    </a>
+                    <a
+                      href={`https://wa.me/${SUPPORT_WHATSAPP}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="p-3 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex flex-col items-center text-center gap-1"
+                    >
+                      <MessageCircle className="w-5 h-5 text-emerald-400" />
+                      <span className="text-xs font-black text-emerald-300">WhatsApp</span>
+                      <span className="text-[11px] text-slate-300">Quick Chat</span>
+                    </a>
+                  </div>
+
+                  {supportSubmitted ? (
+                    <div className="py-8 text-center space-y-2">
+                      <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
+                      <h3 className="text-base font-black text-white">Request Submitted</h3>
+                      <p className="text-xs text-slate-400">Our team will reach out to you shortly.</p>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleSubmitSupport} className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input
+                          type="text"
+                          required
+                          placeholder="Your Name"
+                          value={supportForm.name}
+                          onChange={(e) => setSupportForm((f) => ({ ...f, name: e.target.value }))}
+                          className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                        />
+                        <input
+                          type="tel"
+                          required
+                          placeholder="Mobile Number"
+                          value={supportForm.mobile}
+                          onChange={(e) => setSupportForm((f) => ({ ...f, mobile: e.target.value }))}
+                          className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                        />
+                      </div>
+                      <input
+                        type="email"
+                        placeholder="Email (optional)"
+                        value={supportForm.email}
+                        onChange={(e) => setSupportForm((f) => ({ ...f, email: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                      />
+                      <select
+                        value={supportForm.category}
+                        onChange={(e) => setSupportForm((f) => ({ ...f, category: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                      >
+                        <option>Order Issue</option>
+                        <option>Delivery Tracking</option>
+                        <option>Returns & Warranty</option>
+                        <option>General Inquiry</option>
+                      </select>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Subject"
+                        value={supportForm.subject}
+                        onChange={(e) => setSupportForm((f) => ({ ...f, subject: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                      />
+                      <textarea
+                        rows={3}
+                        required
+                        placeholder="Describe your issue..."
+                        value={supportForm.message}
+                        onChange={(e) => setSupportForm((f) => ({ ...f, message: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                      />
+                      <button
+                        type="submit"
+                        className="w-full py-3 rounded-xl font-black text-slate-950 text-sm cursor-pointer"
+                        style={{ background: `linear-gradient(to right, ${primaryColor}, #2563eb)` }}
+                      >
+                        Submit Message
+                      </button>
+                    </form>
+                  )}
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* CMS Info Modal */}
+          <AnimatePresence>
+            {cmsModalData && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+                onClick={() => setCmsModalData(null)}
+              >
+                <motion.div
+                  initial={{ scale: 0.95, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.95, opacity: 0 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-md rounded-2xl bg-[#080d1a] border border-slate-800 p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-base font-black flex items-center gap-2">
+                      <Info className="w-4 h-4" style={{ color: primaryColor }} /> {cmsModalData.title}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setCmsModalData(null)}
+                      className="text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-sm text-slate-300 leading-relaxed">{cmsModalData.content}</p>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Product Details Modal */}
+          {selectedProduct && (
+            <ProductDetailsModal
+              product={selectedProduct}
+              onClose={() => setSelectedProduct(null)}
+              onAddToCart={handleAddToCart}
+              isWished={wishlist.includes(selectedProduct._id)}
+              onToggleWishlist={handleToggleWishlist}
+              primaryColor={primaryColor}
+            />
+          )}
+
+          {/* Checkout Modal */}
+          {checkoutOpen && (
+            <CheckoutModal
+              isOpen={checkoutOpen}
+              onClose={() => setCheckoutOpen(false)}
+              cart={cart}
+              subtotal={cartSubtotal}
+              shippingFee={shippingFee}
+              totalAmount={cartTotal}
+              discountAmount={discountAmount}
+              appliedCoupon={appliedCoupon}
+              user={user}
+              onOrderSuccess={() => {
+                setCart([]);
+                setAppliedCoupon(null);
+                setCouponInput('');
+                setCheckoutOpen(false);
+                triggerToast('Order placed successfully!');
+              }}
+              primaryColor={primaryColor}
+            />
+          )}
+
+          {/* Auth Modal */}
+          {showAuth && (
+            <AuthModal
+              isOpen={showAuth}
+              onClose={() => setShowAuth(false)}
+              onAuthSuccess={(userData) => {
+                setUser(userData);
+                localStorage.setItem('userInfo', JSON.stringify(userData));
+                setShowAuth(false);
+                triggerToast(`Welcome, ${userData?.name || 'User'}!`);
+              }}
+            />
+          )}
+
+          {/* Scroll to Top */}
+          {showScrollTop && (
+            <button
+              type="button"
+              aria-label="Scroll to top"
+              onClick={() => mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-30 w-10 h-10 rounded-full bg-[#080d1a]/95 border-2 flex items-center justify-center shadow-lg cursor-pointer hover:scale-105 transition-transform"
+              style={{ borderColor: primaryColor, color: primaryColor }}
+            >
+              <ArrowUp className="w-5 h-5" />
+            </button>
+          )}
+
+          {/* Toast Notification */}
+          <AnimatePresence>
+            {toastMsg && (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 20 }}
+                className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[100] px-4 py-2.5 rounded-xl bg-[#080d1a]/95 border text-xs sm:text-sm font-bold text-white shadow-2xl flex items-center gap-2 whitespace-nowrap"
+                style={{ borderColor: primaryColor }}
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: primaryColor }} />
+                {toastMsg}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
+    </GoogleOAuthProvider>
+  );
+}
+
+export default App;
