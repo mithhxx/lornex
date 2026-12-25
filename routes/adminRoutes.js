@@ -3,6 +3,7 @@ const router = express.Router();
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const jwt = require('jsonwebtoken');
 const { Product, Category, Coupon, Banner, Review, GiftCard, SupportTicket, StoreConfig } = require('../models/StoreModels');
 const Order = require('../models/Order');
 const User = require('../models/user');
@@ -16,6 +17,72 @@ const storage = multer.diskStorage({
   filename: (req, file, cb) => cb(null, `LRX-${Date.now()}-${file.originalname.replace(/\s+/g, '_')}`)
 });
 const upload = multer({ storage });
+
+// Public checkout endpoints
+router.post('/coupons/validate', async (req, res) => {
+  try {
+    const { code, orderAmount } = req.body;
+    const coupon = await Coupon.findOne({ code: code.toUpperCase(), status: 'Active' });
+    if (!coupon) return res.status(404).json({ message: 'Invalid or inactive coupon code' });
+    if (new Date(coupon.expiryDate) < new Date()) return res.status(400).json({ message: 'Coupon has expired' });
+    if (orderAmount < coupon.minOrderAmount) {
+      return res.status(400).json({ message: `Minimum order amount ₹${coupon.minOrderAmount} required` });
+    }
+    const discount = coupon.discountType === 'percentage'
+      ? Math.round((orderAmount * coupon.discountValue) / 100)
+      : coupon.discountValue;
+    res.json({ valid: true, discount, coupon });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/giftcards/redeem', async (req, res) => {
+  try {
+    const { code } = req.body;
+    const card = await GiftCard.findOne({ code: code.toUpperCase(), isActive: true });
+    if (!card || card.balance <= 0 || new Date(card.expiryDate) < new Date()) {
+      return res.status(400).json({ message: 'Invalid, empty, or expired gift card' });
+    }
+    res.json({ valid: true, balance: card.balance, code: card.code });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.use(async (req, res, next) => {
+  if (!process.env.JWT_SECRET) {
+    return res.status(500).json({ message: 'Authentication is not configured' });
+  }
+
+  const authorization = req.headers.authorization;
+  const tokenMatch = authorization?.match(/^Bearer\s+(.+)$/i);
+  if (!tokenMatch) {
+    return res.status(401).json({ message: 'Authentication required' });
+  }
+
+  let decoded;
+  try {
+    decoded = jwt.verify(tokenMatch[1], process.env.JWT_SECRET);
+  } catch {
+    return res.status(401).json({ message: 'Invalid or expired token' });
+  }
+
+  if (!decoded || typeof decoded !== 'object' || typeof decoded.id !== 'string') {
+    return res.status(401).json({ message: 'Invalid or expired token' });
+  }
+
+  const user = await User.findById(decoded.id);
+  if (!user) {
+    return res.status(401).json({ message: 'Authentication required' });
+  }
+  if (!user.isAdmin) {
+    return res.status(403).json({ message: 'Admin access required' });
+  }
+
+  req.user = user;
+  next();
+});
 
 // Helper: Log Admin Activity
 const logActivity = async (action) => {
@@ -112,30 +179,11 @@ router.post('/categories', async (req, res) => res.status(201).json(await Catego
 router.put('/categories/:id', async (req, res) => res.json(await Category.findByIdAndUpdate(req.params.id, req.body, { new: true })));
 router.delete('/categories/:id', async (req, res) => res.json(await Category.findByIdAndDelete(req.params.id)));
 
-// --- 4. COUPONS & PUBLIC VALIDATION ---
+// --- 4. COUPONS ---
 router.get('/coupons', async (req, res) => res.json(await Coupon.find().sort({ createdAt: -1 })));
 router.post('/coupons', async (req, res) => res.status(201).json(await Coupon.create(req.body)));
 router.put('/coupons/:id', async (req, res) => res.json(await Coupon.findByIdAndUpdate(req.params.id, req.body, { new: true })));
 router.delete('/coupons/:id', async (req, res) => res.json(await Coupon.findByIdAndDelete(req.params.id)));
-
-// Validate Coupon at Checkout (POST /api/admin/coupons/validate)
-router.post('/coupons/validate', async (req, res) => {
-  try {
-    const { code, orderAmount } = req.body;
-    const coupon = await Coupon.findOne({ code: code.toUpperCase(), status: 'Active' });
-    if (!coupon) return res.status(404).json({ message: 'Invalid or inactive coupon code' });
-    if (new Date(coupon.expiryDate) < new Date()) return res.status(400).json({ message: 'Coupon has expired' });
-    if (orderAmount < coupon.minOrderAmount) {
-      return res.status(400).json({ message: `Minimum order amount ₹${coupon.minOrderAmount} required` });
-    }
-    const discount = coupon.discountType === 'percentage'
-      ? Math.round((orderAmount * coupon.discountValue) / 100)
-      : coupon.discountValue;
-    res.json({ valid: true, discount, coupon });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
 
 // --- 5. BANNERS ---
 router.get('/banners', async (req, res) => res.json(await Banner.find().sort({ createdAt: -1 })));
@@ -160,19 +208,6 @@ router.post('/giftcards', async (req, res) => {
     res.status(400).json({ message: err.message });
   }
 });
-router.post('/giftcards/redeem', async (req, res) => {
-  try {
-    const { code } = req.body;
-    const card = await GiftCard.findOne({ code: code.toUpperCase(), isActive: true });
-    if (!card || card.balance <= 0 || new Date(card.expiryDate) < new Date()) {
-      return res.status(400).json({ message: 'Invalid, empty, or expired gift card' });
-    }
-    res.json({ valid: true, balance: card.balance, code: card.code });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
-
 // --- 8. CUSTOMER SUPPORT TICKETS & COMPLAINTS ---
 router.get('/support', async (req, res) => res.json(await SupportTicket.find().sort({ createdAt: -1 })));
 router.post('/support', async (req, res) => {
