@@ -2434,7 +2434,7 @@ function App() {
                 exit={{ opacity: 0, y: 20 }}
                 className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[100] px-4 py-2.5 rounded-xl bg-[#080d1a]/95 border text-xs sm:text-sm font-bold text-white shadow-2xl flex items-center gap-2 whitespace-nowrap"
                 style={{ borderColor: primaryColor }}
-              >
+            
                 <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: primaryColor }} />
                 {toastMsg}
               </motion.div>
