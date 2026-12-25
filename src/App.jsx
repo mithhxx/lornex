@@ -1,3 +1,4 @@
+import { Link, useMatch, useNavigate } from 'react-router-dom';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import { useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
 import axios from 'axios';
@@ -409,7 +410,9 @@ function App() {
   const [showScrollTop, setShowScrollTop] = useState(false);
 
   // Drawers & Modals
-  const [showAdmin, setShowAdmin] = useState(false);
+  const adminRoute = useMatch('/admin');
+  const navigate = useNavigate();
+  const showAdmin = Boolean(adminRoute && user?.isAdmin);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
@@ -897,18 +900,11 @@ function App() {
       {showAdmin ? (
         <div className="min-h-screen w-full text-white flex flex-col" style={{ backgroundColor: bgColor }}>
           <div className="px-4 py-2.5 bg-[#050914] border-b border-slate-800 flex items-center justify-between shrink-0">
-            <button
-  type="button"
-  onClick={() => setShowAdmin(true)}
-  aria-label="Admin Dashboard"
-  aria-current="page"
-  className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#0b1326] border text-sm font-black cursor-pointer"
-  style={{ color: primaryColor, borderColor: primaryColor }}
->
-  <LayoutDashboard className="w-5 h-5" />
-  <span>Admin</span>
-</button>
+            <Link to="/" className="text-sm font-bold" style={{ color: primaryColor }}>
+              Back to store
+            </Link>
           </div>
+          <AdminDashboard />
         </div>
       ) : (
         <div className="h-screen w-full overflow-hidden flex text-white relative" style={{ backgroundColor: bgColor }}>
@@ -1003,7 +999,7 @@ function App() {
               {user?.isAdmin && (
                 <button
                   type="button"
-                  onClick={() => setShowAdmin(true)}
+                  onClick={() => navigate('/admin')}
                   className="flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-slate-800/80 text-slate-200 cursor-pointer"
                 >
                   <LayoutDashboard className="w-5 h-5 shrink-0 text-amber-400" />
@@ -1088,7 +1084,7 @@ function App() {
                   {user?.isAdmin && (
                     <button
                       type="button"
-                      onClick={() => setShowAdmin(true)}
+                      onClick={() => navigate('/admin')}
                       className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold cursor-pointer"
                     >
                       <LayoutDashboard className="w-4 h-4" /> Admin
@@ -2106,7 +2102,7 @@ function App() {
                             type="button"
                             onClick={() => {
                               setProfileOpen(false);
-                              setShowAdmin(true);
+                              navigate('/admin');
                             }}
                             className="w-full py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
                           >
