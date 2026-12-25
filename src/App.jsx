@@ -4,6 +4,7 @@ import { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef, memo
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
 import { API_BASE } from './config';
+import { applyStoreTheme, DEFAULT_CONFIG, DEFAULT_THEME } from './themeConfig';
 
 const adminEmails = new Set(
   (import.meta.env.VITE_ADMIN_EMAILS || '')
@@ -392,11 +393,14 @@ function App() {
   const [products, setProducts] = useState(DEFAULT_PRODUCTS);
   const [banners, setBanners] = useState([]);
   const [activeBannerIdx, setActiveBannerIdx] = useState(0);
-  const [storeConfig, setStoreConfig] = useState(null);
-  const [themeSettings, setThemeSettings] = useState({
-    primaryColor: '#22d3ee',
-    secondaryColor: '#a855f7',
-    bgColor: '#02040a',
+  const [storeConfig, setStoreConfig] = useState(DEFAULT_CONFIG);
+  const [themeSettings, setThemeSettings] = useState(() => {
+    const savedTheme = readStorage('lornex_site_theme', DEFAULT_THEME);
+    return {
+      ...DEFAULT_THEME,
+      ...savedTheme,
+      bgColor: savedTheme.backgroundColor || savedTheme.bgColor || DEFAULT_THEME.backgroundColor,
+    };
   });
 
   // Filters & Sorting
@@ -510,6 +514,10 @@ function App() {
     localStorage.setItem('lornexRecent', JSON.stringify(recentlyViewedIds));
   }, [recentlyViewedIds]);
 
+  useEffect(() => {
+    applyStoreTheme({ ...themeSettings, backgroundColor: bgColor });
+  }, [themeSettings, bgColor]);
+
   // Fetch Products, Home Banners & Store Config from Backend
   const fetchStoreData = useCallback(async () => {
     try {
@@ -530,10 +538,23 @@ function App() {
       }
 
       if (configRes.status === 'fulfilled' && configRes.value.data) {
-        setStoreConfig(configRes.value.data);
-        const tData = configRes.value.data.theme;
+        const responseConfig = configRes.value.data.config || configRes.value.data;
+        const configData = responseConfig && typeof responseConfig === 'object' && !Array.isArray(responseConfig)
+          ? responseConfig
+          : DEFAULT_CONFIG;
+        setStoreConfig({
+          ...DEFAULT_CONFIG,
+          ...configData,
+          homepageSections: configData.homepageSections ?? DEFAULT_CONFIG.homepageSections,
+          shipping: { ...DEFAULT_CONFIG.shipping, ...(configData.shipping || {}) },
+          theme: { ...DEFAULT_THEME, ...(configData.theme || {}) },
+        });
+        const tData = configData.theme;
         if (tData) {
+          applyStoreTheme({ ...DEFAULT_THEME, ...tData });
           setThemeSettings((prev) => ({
+            ...prev,
+            ...tData,
             primaryColor: tData.primaryColor || prev.primaryColor,
             secondaryColor: tData.secondaryColor || prev.secondaryColor,
             bgColor: tData.backgroundColor || tData.bgColor || prev.bgColor,
@@ -927,6 +948,15 @@ function App() {
   }, []);
 
   const currentBanner = banners.length > 0 ? banners[activeBannerIdx % banners.length] : null;
+  const homepageSections = storeConfig?.homepageSections || DEFAULT_CONFIG.homepageSections;
+  const homepageSectionStyle = (id) => {
+    const index = homepageSections.findIndex((section) => section.id === id);
+    const section = homepageSections[index];
+    return {
+      display: section?.enabled === false ? 'none' : undefined,
+      order: index < 0 ? 99 : index,
+    };
+  };
 
   return (
     <GoogleOAuthProvider clientId={googleClientId}>
@@ -1173,9 +1203,9 @@ function App() {
               </div>
             </header>
 
-            <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6 sm:space-y-10">
+            <main className="max-w-7xl mx-auto flex flex-col gap-6 px-3 py-4 sm:gap-10 sm:px-6 sm:py-6">
               {/* Hero Banner */}
-              <section className="relative rounded-3xl overflow-hidden border-2 border-slate-800 shadow-[0_15px_40px_rgba(0,0,0,0.75)] min-h-[220px] sm:min-h-[340px] flex items-end">
+              <section style={homepageSectionStyle('hero')} className="relative rounded-3xl overflow-hidden border-2 border-slate-800 shadow-[0_15px_40px_rgba(0,0,0,0.75)] min-h-[220px] sm:min-h-[340px] flex items-end">
                 <img
                   src={
                     currentBanner
@@ -1261,7 +1291,7 @@ function App() {
               </section>
 
               {/* Deal Countdown Strip */}
-              <section className="rounded-2xl bg-[#080d1a]/95 border border-slate-800 p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <section style={homepageSectionStyle('deals')} className="rounded-2xl bg-[#080d1a]/95 border border-slate-800 p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div
                     className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
@@ -1280,7 +1310,7 @@ function App() {
               </section>
 
               {/* Category Visuals */}
-              <section>
+              <section style={homepageSectionStyle('categories')}>
                 <div className="flex items-center justify-between mb-3 sm:mb-4">
                   <h2 className="text-lg sm:text-2xl font-black">Shop by Category</h2>
                   {selectedCategory !== 'All' && (
@@ -1331,7 +1361,8 @@ function App() {
               </section>
 
               {/* Coupon Cards */}
-              <section>
+              {storeConfig?.showCoupons !== false && (
+              <section style={homepageSectionStyle('coupons')}>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                   {activeCoupons.map((c) => {
                     const isCopied = copiedCode === c.code;
@@ -1368,9 +1399,10 @@ function App() {
                   })}
                 </div>
               </section>
+              )}
 
               {/* Product Catalog */}
-              <section ref={catalogRef} className="scroll-mt-20">
+              <section ref={catalogRef} style={homepageSectionStyle('products')} className="scroll-mt-20">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                   <div>
                     <h2 className="text-lg sm:text-2xl font-black">
@@ -1513,7 +1545,7 @@ function App() {
 
               {/* Recently Viewed */}
               {recentlyViewedProducts.length > 0 && (
-                <section>
+                <section style={{ order: homepageSections.length + 1 }}>
                   <h2 className="text-lg sm:text-2xl font-black mb-3 sm:mb-4 flex items-center gap-2">
                     <Clock className="w-5 h-5" style={{ color: primaryColor }} /> Recently Viewed
                   </h2>
@@ -1543,7 +1575,7 @@ function App() {
               )}
 
               {/* Trust Strip */}
-              <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <section style={{ order: homepageSections.length + 2 }} className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 {[
                   { icon: Truck, title: 'Free Delivery', desc: 'Orders above ₹999' },
                   { icon: ShieldCheck, title: '1 Year Warranty', desc: 'Verified tech quality' },

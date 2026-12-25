@@ -7,6 +7,9 @@
   --bg-card: #080d1a;
   --neon-cyan: #22d3ee;
   --neon-purple: #a855f7;
+  --lornex-surface: #080d1a;
+  --lornex-border: #1e293b;
+  --lornex-muted: #94a3b8;
   --ease-butter: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -67,6 +70,16 @@
       font-size: 16px !important;
     }
   }
+}
+
+html[data-lornex-theme] #root [class*="bg-[#080d1a]"],
+html[data-lornex-theme] #root [class*="bg-[#050914]"],
+html[data-lornex-theme] #root [class*="bg-[#060b16]"] {
+  background-color: var(--lornex-surface) !important;
+}
+
+html[data-lornex-theme] #root [class*="bg-[#04070f]"] {
+  background-color: var(--lornex-bg) !important;
 }
 
 ::selection {

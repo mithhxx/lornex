@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { API_BASE } from '../config';
+import { applyStoreTheme, DEFAULT_CONFIG, DEFAULT_THEME, THEME_PRESETS } from '../themeConfig';
 import {
   LayoutDashboard, Package, Layers, ShoppingBag, Users, CreditCard,
   AlertTriangle, Ticket, MonitorPlay, LayoutTemplate, Palette, Truck,
@@ -65,6 +66,18 @@ const ENDPOINTS = {
   config: '/api/admin/config',
 };
 
+const READ_FALLBACKS = {
+  products: ['/api/products'],
+  categories: ['/api/categories'],
+  customers: ['/api/users'],
+  coupons: ['/api/coupons'],
+  giftcards: ['/api/giftcards'],
+  support: ['/api/support'],
+  banners: ['/api/store/home-data'],
+  reviews: ['/api/reviews'],
+  config: ['/api/store/config'],
+};
+
 function normalizeList(data, key) {
   if (Array.isArray(data)) return data;
   if (!data || typeof data !== 'object') return [];
@@ -111,7 +124,7 @@ export default function AdminDashboard() {
   const [supportTickets, setSupportTickets] = useState([]);
   const [banners, setBanners] = useState([]);
   const [reviews, setReviews] = useState([]);
-  const [config, setConfig] = useState(null);
+  const [config, setConfig] = useState(DEFAULT_CONFIG);
 
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
@@ -119,7 +132,7 @@ export default function AdminDashboard() {
   const [productForm, setProductForm] = useState(EMPTY_PRODUCT);
 
   const [orderStatusFilter, setOrderStatusFilter] = useState('ALL');
-  const [configDraft, setConfigDraft] = useState(null);
+  const [configDraft, setConfigDraft] = useState(DEFAULT_CONFIG);
   const [configSaving, setConfigSaving] = useState(false);
 
   const notify = useCallback((msg, type = 'success') => {
@@ -128,7 +141,21 @@ export default function AdminDashboard() {
   }, []);
 
   const requestJson = useCallback(async (path, options) => {
-    const response = await fetch(`${API_BASE}${path}`, options);
+    const headers = new Headers(options?.headers || {});
+    try {
+      const user = JSON.parse(window.localStorage.getItem('userInfo') || 'null');
+      const token = user?.token || user?.accessToken || user?.access_token;
+      if (token && !headers.has('Authorization')) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+    } catch {
+      // A malformed optional profile must not prevent public admin data reads.
+    }
+
+    const response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
     const text = await response.text();
     let data = null;
 
@@ -142,38 +169,32 @@ export default function AdminDashboard() {
 
     if (!response.ok) {
       const message = data && typeof data === 'object' && data.message;
-      throw new Error(message || `Request failed (${response.status}).`);
+      const error = new Error(message || `Request failed (${response.status}).`);
+      error.status = response.status;
+      throw error;
     }
 
     return data;
   }, []);
 
-  const applyThemeToDocument = useCallback((theme) => {
-    if (!theme || typeof theme !== 'object') return;
-
-    const root = document.documentElement;
-    const safeSet = (property, value) => {
-      if (typeof value === 'string' && value.trim()) {
-        root.style.setProperty(property, value);
+  const loadResource = useCallback(async (key) => {
+    const paths = [ENDPOINTS[key], ...(READ_FALLBACKS[key] || [])];
+    for (const path of paths) {
+      try {
+        return await requestJson(path);
+      } catch (error) {
+        if (error.status !== 404 && error.status !== 405) throw error;
       }
-    };
-
-    safeSet('--lornex-primary', theme.primaryColor);
-    safeSet('--lornex-secondary', theme.secondaryColor);
-    safeSet('--lornex-bg', theme.backgroundColor);
-    safeSet('--lornex-text', theme.textColor);
-    safeSet('--lornex-btn', theme.buttonColor);
-    safeSet('--lornex-radius', theme.borderRadius);
-    safeSet('font-family', theme.fontFamily);
-    localStorage.setItem('lornex_site_theme', JSON.stringify(theme));
-  }, []);
+    }
+    return key === 'config' ? DEFAULT_CONFIG : [];
+  }, [requestJson]);
 
   const loadAllData = useCallback(async () => {
     setLoading(true);
     try {
       const keys = Object.keys(ENDPOINTS);
       const results = await Promise.allSettled(
-        keys.map((key) => requestJson(ENDPOINTS[key]))
+        keys.map((key) => loadResource(key))
       );
 
       const dataByKey = {};
@@ -188,38 +209,30 @@ export default function AdminDashboard() {
         }
       });
 
-      if ('products' in dataByKey) {
-        setProducts(normalizeList(dataByKey.products, 'products'));
-      }
-      if ('categories' in dataByKey) {
-        setCategories(normalizeList(dataByKey.categories, 'categories'));
-      }
-      if ('orders' in dataByKey) {
-        setOrders(normalizeList(dataByKey.orders, 'orders'));
-      }
-      if ('customers' in dataByKey) {
-        setRegisteredUsers(normalizeList(dataByKey.customers, 'users'));
-      }
-      if ('coupons' in dataByKey) {
-        setCoupons(normalizeList(dataByKey.coupons, 'coupons'));
-      }
-      if ('giftcards' in dataByKey) {
-        setGiftCards(normalizeList(dataByKey.giftcards, 'giftcards'));
-      }
-      if ('support' in dataByKey) {
-        setSupportTickets(normalizeList(dataByKey.support, 'tickets'));
-      }
-      if ('banners' in dataByKey) {
-        setBanners(normalizeList(dataByKey.banners, 'banners'));
-      }
-      if ('reviews' in dataByKey) {
-        setReviews(normalizeList(dataByKey.reviews, 'reviews'));
-      }
-      if ('config' in dataByKey && dataByKey.config) {
-        setConfig(dataByKey.config);
-        setConfigDraft(dataByKey.config);
-        applyThemeToDocument(dataByKey.config.theme);
-      }
+      setProducts(normalizeList(dataByKey.products, 'products'));
+      setCategories(normalizeList(dataByKey.categories, 'categories'));
+      setOrders(normalizeList(dataByKey.orders, 'orders'));
+      setRegisteredUsers(normalizeList(dataByKey.customers, 'users'));
+      setCoupons(normalizeList(dataByKey.coupons, 'coupons'));
+      setGiftCards(normalizeList(dataByKey.giftcards, 'giftcards'));
+      setSupportTickets(normalizeList(dataByKey.support, 'tickets'));
+      setBanners(normalizeList(dataByKey.banners, 'banners'));
+      setReviews(normalizeList(dataByKey.reviews, 'reviews'));
+
+      const responseConfig = dataByKey.config?.config || dataByKey.config;
+      const fetchedConfig = responseConfig && typeof responseConfig === 'object' && !Array.isArray(responseConfig)
+        ? responseConfig
+        : {};
+      const nextConfig = {
+        ...DEFAULT_CONFIG,
+        ...fetchedConfig,
+        homepageSections: fetchedConfig.homepageSections ?? DEFAULT_CONFIG.homepageSections,
+        shipping: { ...DEFAULT_CONFIG.shipping, ...(fetchedConfig.shipping || {}) },
+        theme: { ...DEFAULT_THEME, ...(fetchedConfig.theme || {}) },
+      };
+      setConfig(nextConfig);
+      setConfigDraft(nextConfig);
+      applyStoreTheme(nextConfig.theme);
 
       if (failures.length) {
         notify(`Some data could not be loaded: ${failures.join(', ')}`, 'error');
@@ -229,7 +242,7 @@ export default function AdminDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [applyThemeToDocument, notify, requestJson]);
+  }, [loadResource, notify]);
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;
@@ -411,19 +424,35 @@ export default function AdminDashboard() {
   };
 
   const handleSaveConfig = async (updatedFields, message = 'Settings saved.') => {
-    const nextConfig = { ...(config || {}), ...updatedFields };
+    const nextConfig = {
+      ...DEFAULT_CONFIG,
+      ...(config || {}),
+      ...updatedFields,
+      ...(updatedFields.theme
+        ? { theme: { ...(config?.theme || DEFAULT_THEME), ...updatedFields.theme } }
+        : {}),
+      ...(updatedFields.shipping
+        ? { shipping: { ...(config?.shipping || DEFAULT_CONFIG.shipping), ...updatedFields.shipping } }
+        : {}),
+    };
     setConfig(nextConfig);
     setConfigDraft(nextConfig);
 
-    if (updatedFields.theme) applyThemeToDocument(updatedFields.theme);
+    if (updatedFields.theme) applyStoreTheme(nextConfig.theme);
 
     try {
       setConfigSaving(true);
-      await requestJson(ENDPOINTS.config, {
+      const options = {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updatedFields),
-      });
+      };
+      try {
+        await requestJson(ENDPOINTS.config, options);
+      } catch (error) {
+        if (error.status !== 404 && error.status !== 405) throw error;
+        await requestJson(READ_FALLBACKS.config[0], options);
+      }
       notify(message);
     } catch (error) {
       notify(error.message || 'Could not save settings.', 'error');
@@ -826,19 +855,100 @@ export default function AdminDashboard() {
 
       case 'theme': {
         const theme = configDraft?.theme || {};
-        const updateTheme = (key, value) => setConfigDraft({
-          ...(configDraft || {}),
-          theme: { ...theme, [key]: value },
-        });
+        const updateTheme = (key, value) => {
+          const nextTheme = { ...theme, [key]: value, id: 'custom', name: 'Custom' };
+          setConfigDraft({ ...(configDraft || {}), theme: nextTheme });
+          applyStoreTheme(nextTheme);
+        };
         return (
           <Panel title="Live Theme Editor">
             {configDraft ? (
-              <div className="grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="max-w-5xl space-y-5">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {THEME_PRESETS.map((preset) => {
+                    const selected = theme.id === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setConfigDraft({ ...configDraft, theme: { ...preset } });
+                          applyStoreTheme(preset);
+                        }}
+                        className="rounded-xl border p-3 text-left transition hover:brightness-110"
+                        style={{
+                          backgroundColor: preset.surfaceColor,
+                          borderColor: selected ? preset.primaryColor : preset.borderColor,
+                          color: preset.textColor,
+                          boxShadow: selected ? `0 0 0 1px ${preset.primaryColor}` : 'none',
+                        }}
+                      >
+                        <span className="flex items-center justify-between gap-2 font-bold">
+                          {preset.name}
+                          <span className="flex gap-1.5" aria-hidden="true">
+                            {[preset.primaryColor, preset.secondaryColor, preset.buttonColor].map((color) => (
+                              <span key={color} className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} />
+                            ))}
+                          </span>
+                        </span>
+                        <span className="mt-3 block rounded-lg p-2 text-xs font-bold" style={{
+                          backgroundColor: preset.backgroundColor,
+                          color: preset.mutedColor,
+                        }}>
+                          Preview <span className="ml-2 rounded px-2 py-0.5" style={{
+                            backgroundColor: preset.buttonColor,
+                            color: preset.backgroundColor,
+                          }}>Shop now</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div
+                  className="overflow-hidden rounded-2xl border p-5 sm:p-7"
+                  style={{
+                    backgroundColor: theme.backgroundColor,
+                    borderColor: theme.borderColor,
+                    borderRadius: theme.borderRadius,
+                    color: theme.textColor,
+                    fontFamily: theme.fontFamily,
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-widest" style={{ color: theme.primaryColor }}>Lornex storefront preview</p>
+                      <h3 className="mt-2 text-xl font-black sm:text-2xl">Upgrade your everyday tech</h3>
+                      <p className="mt-1 text-sm" style={{ color: theme.mutedColor }}>Your selected palette is applied live across the storefront.</p>
+                    </div>
+                    <button type="button" className="rounded-xl px-4 py-2 font-bold" style={{
+                      backgroundColor: theme.buttonColor,
+                      borderRadius: theme.borderRadius,
+                      color: theme.backgroundColor,
+                    }}>Explore collection</button>
+                  </div>
+                  <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {['Smart Watch', 'Audio Gear', 'Pro Gadgets'].map((label) => (
+                      <div key={label} className="rounded-xl border p-3" style={{
+                        backgroundColor: theme.surfaceColor,
+                        borderColor: theme.borderColor,
+                        borderRadius: theme.borderRadius,
+                      }}>
+                        <span className="text-xs font-bold" style={{ color: theme.secondaryColor }}>{label}</span>
+                        <p className="mt-2 text-sm font-black">Designed for what’s next</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
                 {[
                   ['primaryColor', 'Primary color'],
                   ['secondaryColor', 'Secondary color'],
                   ['backgroundColor', 'Background color'],
+                  ['surfaceColor', 'Card / surface color'],
+                  ['borderColor', 'Border color'],
                   ['textColor', 'Text color'],
+                  ['mutedColor', 'Muted text color'],
                   ['buttonColor', 'Button color'],
                 ].map(([key, label]) => (
                   <label key={key} className="text-xs font-bold text-slate-400">
@@ -846,7 +956,7 @@ export default function AdminDashboard() {
                     <div className="mt-1 flex gap-2">
                       <input
                         type="color"
-                        value={/^#[0-9a-f]{6}$/i.test(theme[key] || '') ? theme[key] : '#22d3ee'}
+                        value={/^#[0-9a-f]{6}$/i.test(theme[key] || '') ? theme[key] : DEFAULT_THEME[key]}
                         onChange={(event) => updateTheme(key, event.target.value)}
                         className="h-11 w-14 rounded-lg border border-slate-700 bg-[#050914] p-1"
                       />
@@ -874,8 +984,9 @@ export default function AdminDashboard() {
                 <button
                   className="primary-button sm:col-span-2"
                   disabled={configSaving}
-                  onClick={() => handleSaveConfig({ theme }, 'Theme settings saved.')}
+                  onClick={() => handleSaveConfig({ theme: { ...theme } }, 'Theme settings saved.')}
                 >{configSaving ? 'Saving…' : 'Save Theme'}</button>
+                </div>
               </div>
             ) : <EmptyState loading={loading} message="Theme configuration is not available." />}
           </Panel>
