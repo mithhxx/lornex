@@ -3,6 +3,7 @@ const router = express.Router();
 const Order = require('../models/Order');
 const Product = require('../models/product');
 const User = require('../models/user');
+const { requireAdmin } = require('../middleware/authMiddleware');
 
 // 1. പുതിയ ഓർഡർ സേവ് ചെയ്യാൻ & Stock/Invoice അപ്‌ഡേറ്റ് ചെയ്യാൻ (POST /api/orders)
 router.post('/', async (req, res) => {
@@ -66,7 +67,7 @@ router.post('/', async (req, res) => {
 });
 
 // 2. എല്ലാ ഓർഡറുകളും കാണാൻ - Admin (GET /api/orders)
-router.get('/', async (req, res) => {
+router.get('/', requireAdmin, async (req, res) => {
   try {
     const orders = await Order.find().sort({ createdAt: -1 });
     res.json(orders);
@@ -97,7 +98,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // 5. ഓർഡർ സ്റ്റാറ്റസ് മാറ്റാൻ & Live Tracking അപ്‌ഡേറ്റ് ചെയ്യാൻ (PUT /api/orders/:id)
-router.put('/:id', async (req, res) => {
+router.put('/:id', requireAdmin, async (req, res) => {
   try {
     const { status, paymentStatus, message } = req.body;
     const order = await Order.findById(req.params.id);

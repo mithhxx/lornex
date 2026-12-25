@@ -1,34 +1,5 @@
 const mongoose = require('mongoose');
-
-// 1. Product Schema (Variants, Multi-image, Video, Badges, Stock)
-const productSchema = new mongoose.Schema({
-  name: { type: String, required: true },
-  brand: { type: String, default: 'Lornex' },
-  sku: { type: String, unique: true, sparse: true },
-  description: { type: String },
-  specifications: [{ key: String, value: String }],
-  price: { type: Number, required: true },
-  discountPrice: { type: Number, default: 0 },
-  category: { type: String, required: true },
-  subcategory: { type: String, default: '' },
-  sizes: [String],
-  colors: [String],
-  variants: [{ size: String, color: String, stock: Number, price: Number }],
-  stock: { type: Number, default: 0 },
-  soldCount: { type: Number, default: 0 },
-  rating: { type: Number, default: 0 },
-  numReviews: { type: Number, default: 0 },
-  status: { type: String, enum: ['Active', 'Inactive'], default: 'Active' },
-  isFeatured: { type: Boolean, default: false },
-  isBestSeller: { type: Boolean, default: false },
-  isNewArrival: { type: Boolean, default: false },
-  isTrending: { type: Boolean, default: false },
-  isFlashSale: { type: Boolean, default: false },
-  flashSaleEndTime: { type: Date },
-  images: [String],
-  mainImage: { type: String },
-  videoUrl: { type: String, default: '' },
-}, { timestamps: true });
+const Product = require('./product');
 
 // 2. Category Schema
 const categorySchema = new mongoose.Schema({
@@ -99,6 +70,8 @@ const supportTicketSchema = new mongoose.Schema({
 const storeConfigSchema = new mongoose.Schema({
   key: { type: String, default: 'LORNEX_MAIN_CONFIG', unique: true },
   theme: {
+    id: { type: String, default: 'custom' },
+    name: { type: String, default: 'Custom' },
     mode: { type: String, default: 'dark' },
     primaryColor: { type: String, default: '#22d3ee' },
     secondaryColor: { type: String, default: '#9333ea' },
@@ -131,6 +104,7 @@ const storeConfigSchema = new mongoose.Schema({
   shipping: {
     standardCharge: { type: Number, default: 79 },
     freeShippingThreshold: { type: Number, default: 999 },
+    codAdvancePercent: { type: Number, default: 20 },
     serviceablePincodes: { type: String, default: '671121, 682001, 560001, 673001' },
     estimatedDays: { type: Number, default: 4 },
     enabled: { type: Boolean, default: true }
@@ -140,6 +114,8 @@ const storeConfigSchema = new mongoose.Schema({
     gstPercentage: { type: Number, default: 18 },
     gstNumber: { type: String, default: '32AABCL1234F1Z5' }
   },
+  taxRate: { type: Number, default: 18 },
+  showCoupons: { type: Boolean, default: true },
   supportContact: {
     whatsappNumber: { type: String, default: '+919876543210' },
     callNumber: { type: String, default: '+919876543210' },
@@ -166,7 +142,7 @@ const storeConfigSchema = new mongoose.Schema({
 });
 
 module.exports = {
-  Product: mongoose.models.Product || mongoose.model('Product', productSchema),
+  Product,
   Category: mongoose.models.Category || mongoose.model('Category', categorySchema),
   Coupon: mongoose.models.Coupon || mongoose.model('Coupon', couponSchema),
   Banner: mongoose.models.Banner || mongoose.model('Banner', bannerSchema),

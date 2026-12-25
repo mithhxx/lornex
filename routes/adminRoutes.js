@@ -3,20 +3,114 @@ const router = express.Router();
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 const { Product, Category, Coupon, Banner, Review, GiftCard, SupportTicket, StoreConfig } = require('../models/StoreModels');
 const Order = require('../models/Order');
 const User = require('../models/user');
+const { requireAdmin } = require('../middleware/authMiddleware');
 
 // Ensure uploads directory exists
 const uploadDir = path.join(__dirname, '../uploads');
 if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
 
+const allowedMimeTypes = new Set([
+  'image/avif',
+  'image/gif',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'video/mp4',
+  'video/webm'
+]);
+
+const extensionForMimeType = {
+  'image/avif': '.avif',
+  'image/gif': '.gif',
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm'
+};
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, uploadDir),
-  filename: (req, file, cb) => cb(null, `LRX-${Date.now()}-${file.originalname.replace(/\s+/g, '_')}`)
+  filename: (req, file, cb) => cb(null, `LRX-${crypto.randomUUID()}${extensionForMimeType[file.mimetype]}`)
 });
-const upload = multer({ storage });
+const upload = multer({
+  storage,
+  limits: { fileSize: 8 * 1024 * 1024, files: 10 },
+  fileFilter: (req, file, cb) => {
+    if (!allowedMimeTypes.has(file.mimetype)) {
+      const error = new Error('Only supported image and video files can be uploaded');
+      error.status = 400;
+      return cb(error);
+    }
+    return cb(null, true);
+  }
+});
+
+const loadStoreConfig = () => StoreConfig.findOneAndUpdate(
+  { key: 'LORNEX_MAIN_CONFIG' },
+  { $setOnInsert: { key: 'LORNEX_MAIN_CONFIG' } },
+  { new: true, upsert: true, setDefaultsOnInsert: true }
+);
+
+const saveConfigSection = async (section, req, res) => {
+  const config = await loadStoreConfig();
+  const values = req.body?.[section] && typeof req.body[section] === 'object'
+    ? req.body[section]
+    : req.body;
+  config.set(section, { ...config.get(section), ...values });
+  await config.save();
+  await logActivity(`Updated Store ${section} Settings`);
+  return res.json(config.get(section));
+};
+
+const uploadBase64Files = async (entries) => {
+  const files = Array.isArray(entries) ? entries : [entries];
+  if (files.length === 0 || files.length > 10 || files.some((file) => !file)) {
+    const error = new Error('Provide between 1 and 10 files to upload');
+    error.status = 400;
+    throw error;
+  }
+
+  const parsedFiles = files.map((entry) => {
+    const file = typeof entry === 'string' ? { data: entry } : entry;
+    const encoded = file?.data || file?.base64 || file?.content;
+    if (typeof encoded !== 'string') {
+      const error = new Error('Each uploaded file must include base64 data');
+      error.status = 400;
+      throw error;
+    }
+
+    const dataUri = encoded.match(/^data:([^;,]+);base64,([\s\S]+)$/);
+    const mimeType = (file.mimetype || file.type || dataUri?.[1] || '').toLowerCase();
+    const base64 = (dataUri?.[2] || encoded).replace(/\s/g, '');
+    if (!allowedMimeTypes.has(mimeType) || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) {
+      const error = new Error('Unsupported or invalid base64 file data');
+      error.status = 400;
+      throw error;
+    }
+
+    const buffer = Buffer.from(base64, 'base64');
+    if (!buffer.length || buffer.length > 8 * 1024 * 1024) {
+      const error = new Error('Uploaded files must be between 1 byte and 8 MB');
+      error.status = 400;
+      throw error;
+    }
+
+    return {
+      buffer,
+      filename: `LRX-${crypto.randomUUID()}${extensionForMimeType[mimeType]}`
+    };
+  });
+
+  await Promise.all(parsedFiles.map(({ buffer, filename }) =>
+    fs.promises.writeFile(path.join(uploadDir, filename), buffer)
+  ));
+  return parsedFiles.map(({ filename }) => filename);
+};
 
 // Public checkout endpoints
 router.post('/coupons/validate', async (req, res) => {
@@ -50,39 +144,7 @@ router.post('/giftcards/redeem', async (req, res) => {
   }
 });
 
-router.use(async (req, res, next) => {
-  if (!process.env.JWT_SECRET) {
-    return res.status(500).json({ message: 'Authentication is not configured' });
-  }
-
-  const authorization = req.headers.authorization;
-  const tokenMatch = authorization?.match(/^Bearer\s+(.+)$/i);
-  if (!tokenMatch) {
-    return res.status(401).json({ message: 'Authentication required' });
-  }
-
-  let decoded;
-  try {
-    decoded = jwt.verify(tokenMatch[1], process.env.JWT_SECRET);
-  } catch {
-    return res.status(401).json({ message: 'Invalid or expired token' });
-  }
-
-  if (!decoded || typeof decoded !== 'object' || typeof decoded.id !== 'string') {
-    return res.status(401).json({ message: 'Invalid or expired token' });
-  }
-
-  const user = await User.findById(decoded.id);
-  if (!user) {
-    return res.status(401).json({ message: 'Authentication required' });
-  }
-  if (!user.isAdmin) {
-    return res.status(403).json({ message: 'Admin access required' });
-  }
-
-  req.user = user;
-  next();
-});
+router.use(requireAdmin);
 
 // Helper: Log Admin Activity
 const logActivity = async (action) => {
@@ -124,9 +186,19 @@ router.get('/dashboard-stats', async (req, res) => {
 });
 
 // --- 1. DIRECT DEVICE FILE / MULTI-IMAGE / VIDEO UPLOAD ---
-router.post('/upload', upload.array('files', 10), (req, res) => {
-  const urls = req.files.map((f) => `https://lorn-m6c2.onrender.com/uploads/${f.filename}`);
-res.json({ urls });
+router.post('/upload', upload.array('files', 10), async (req, res) => {
+  const filenames = req.files?.length
+    ? req.files.map((file) => file.filename)
+    : await uploadBase64Files(
+      req.body?.files || req.body?.images || (req.body?.image ? [req.body.image] : [])
+    );
+  if (!filenames.length) {
+    return res.status(400).json({ message: 'No files were provided for upload' });
+  }
+
+  const baseUrl = `${req.protocol}://${req.get('host')}`;
+  const urls = filenames.map((filename) => `${baseUrl}/uploads/${encodeURIComponent(filename)}`);
+  return res.json({ url: urls[0], urls });
 });
 
 // --- 2. PRODUCTS (CRUD + Bulk + Stock) ---
@@ -257,20 +329,35 @@ router.put('/orders/:id/refund', async (req, res) => {
 });
 
 // --- 11. STORE CONFIG (Theme, Homepage, Shipping, GST, CMS, Notifications) ---
-router.get('/config', async (req, res) => {
-  let config = await StoreConfig.findOne({ key: 'LORNEX_MAIN_CONFIG' });
-  if (!config) config = await StoreConfig.create({ key: 'LORNEX_MAIN_CONFIG' });
-  res.json(config);
-});
+router.get('/config', async (req, res) => res.json(await loadStoreConfig()));
 
 router.put('/config', async (req, res) => {
+  const { _id, key, ...updates } = req.body || {};
   const updated = await StoreConfig.findOneAndUpdate(
     { key: 'LORNEX_MAIN_CONFIG' },
-    { $set: req.body },
-    { new: true, upsert: true }
+    { $set: updates, $setOnInsert: { key: 'LORNEX_MAIN_CONFIG' } },
+    { new: true, upsert: true, setDefaultsOnInsert: true, runValidators: true }
   );
   await logActivity('Updated Store Configuration / Theme');
-  res.json(updated);
+  return res.json(updated);
 });
+
+for (const section of ['shipping', 'theme']) {
+  router.route(`/${section}`)
+    .get(async (req, res) => {
+      const config = await loadStoreConfig();
+      return res.json(config.get(section) || {});
+    })
+    .post((req, res) => saveConfigSection(section, req, res))
+    .put((req, res) => saveConfigSection(section, req, res));
+}
+
+router.route('/pincodes')
+  .get(async (req, res) => {
+    const config = await loadStoreConfig();
+    return res.json(config.get('shipping') || {});
+  })
+  .post((req, res) => saveConfigSection('shipping', req, res))
+  .put((req, res) => saveConfigSection('shipping', req, res));
 
 module.exports = router;

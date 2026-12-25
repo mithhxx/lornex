@@ -1,19 +1,27 @@
 const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const User = require('../models/user');
+const { generateToken } = require('../middleware/authMiddleware');
 
-// Helper: Generate JWT Token
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '30d' });
+const normalizeEmail = (email) => typeof email === 'string'
+  ? email.trim().toLowerCase()
+  : email;
+
+const ensureJwtConfigured = (res) => {
+  if (process.env.JWT_SECRET?.trim()) return true;
+  console.error('[auth] JWT_SECRET is not configured');
+  res.status(500).json({ message: 'Authentication is not configured' });
+  return false;
 };
 
 // 1. യൂസർ രജിസ്ട്രേഷൻ (POST /api/users/register)
 router.post('/register', async (req, res) => {
+  if (!ensureJwtConfigured(res)) return;
   try {
     const { name, email, mobile, password, referralCode } = req.body;
-    const userExists = await User.findOne({ email });
+    const normalizedEmail = normalizeEmail(email);
+    const userExists = await User.findOne({ email: normalizedEmail });
     if (userExists) return res.status(400).json({ message: 'User already exists' });
 
     const salt = await bcrypt.genSalt(10);
@@ -33,7 +41,7 @@ router.post('/register', async (req, res) => {
 
     const user = await User.create({
       name,
-      email,
+      email: normalizedEmail,
       mobile,
       password: hashedPassword,
       referralCode: myReferralCode,
@@ -61,9 +69,10 @@ router.post('/register', async (req, res) => {
 
 // 2. യൂസർ ലോഗിൻ (POST /api/users/login)
 router.post('/login', async (req, res) => {
+  if (!ensureJwtConfigured(res)) return;
   try {
     const { email, password } = req.body;
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: normalizeEmail(email) });
     if (user && user.password && (await bcrypt.compare(password, user.password))) {
       res.json({
         _id: user._id,
@@ -86,15 +95,17 @@ router.post('/login', async (req, res) => {
 
 // 3. Google Login (POST /api/users/google-login)
 router.post('/google-login', async (req, res) => {
+  if (!ensureJwtConfigured(res)) return;
   try {
     const { name, email, googleId, profilePicture } = req.body;
-    let user = await User.findOne({ email });
+    const normalizedEmail = normalizeEmail(email);
+    let user = await User.findOne({ email: normalizedEmail });
 
     if (!user) {
       const myReferralCode = 'LORNEX' + Math.random().toString(36).substring(2, 7).toUpperCase();
       user = await User.create({
         name,
-        email,
+        email: normalizedEmail,
         googleId,
         profilePicture: profilePicture || '',
         referralCode: myReferralCode
@@ -155,11 +166,12 @@ router.post('/send-otp', async (req, res) => {
 
 // 5. Mobile OTP Verify & Login (POST /api/users/verify-otp)
 router.post('/verify-otp', async (req, res) => {
+  if (!ensureJwtConfigured(res)) return;
   try {
     const { mobile, otp } = req.body;
     const user = await User.findOne({ mobile });
 
-    if (!user || user.otp !== otp || user.otpExpiry < new Date()) {
+    if (!user || !otp || user.otp !== otp || !user.otpExpiry || user.otpExpiry <= new Date()) {
       return res.status(400).json({ message: 'Invalid or expired OTP' });
     }
 
@@ -187,7 +199,7 @@ router.post('/verify-otp', async (req, res) => {
 router.post('/forgot-password', async (req, res) => {
   try {
     const { email } = req.body;
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: normalizeEmail(email) });
     if (!user) return res.status(404).json({ message: 'User not found with this email' });
 
     const resetToken = Math.floor(100000 + Math.random() * 900000).toString();
@@ -206,7 +218,7 @@ router.post('/reset-password', async (req, res) => {
   try {
     const { email, resetCode, newPassword } = req.body;
     const user = await User.findOne({
-      email,
+      email: normalizeEmail(email),
       resetPasswordToken: resetCode,
       resetPasswordExpire: { $gt: new Date() }
     });
@@ -242,13 +254,14 @@ router.get('/profile/:id', async (req, res) => {
 
 // 9. Edit Profile & Profile Picture (PUT /api/users/profile/:id)
 router.put('/profile/:id', async (req, res) => {
+  if (!ensureJwtConfigured(res)) return;
   try {
     const { name, email, mobile, profilePicture } = req.body;
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     if (name) user.name = name;
-    if (email) user.email = email;
+    if (email) user.email = normalizeEmail(email);
     if (mobile) user.mobile = mobile;
     if (profilePicture !== undefined) user.profilePicture = profilePicture;
 

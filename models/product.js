@@ -17,6 +17,13 @@ const variantSchema = new mongoose.Schema({
 });
 
 const productSchema = new mongoose.Schema({
+  sku: {
+    type: String,
+    unique: true,
+    sparse: true,
+    trim: true,
+    set: (value) => value === '' ? undefined : value
+  },
   name: { 
     type: String, 
     required: true, 
@@ -33,6 +40,10 @@ const productSchema = new mongoose.Schema({
   },
   originalPrice: { 
     type: Number 
+  },
+  discountPrice: {
+    type: Number,
+    default: 0
   },
   discountPercentage: { 
     type: Number, 
@@ -52,24 +63,13 @@ const productSchema = new mongoose.Schema({
     type: String, 
     required: true // Main thumbnail (നിലവിലുള്ള ഫ്രണ്ട്‌എൻഡ് കോഡ് പൊട്ടാതിരിക്കാൻ നിലനിർത്തി)
   },
+  mainImage: { type: String, default: '' },
   images: [{ type: String }], // Multiple product images
   videoUrl: { type: String, default: '' }, // Product video
   
   category: { 
     type: String, 
-    required: true,
-    enum: [
-      'Watches',
-      'Electronics',
-      'Fashion',
-      "Men's Collection",
-      "Women's Collection",
-      "Kids Collection",
-      'Home & Kitchen',
-      'Beauty & Personal Care',
-      'Sports & Fitness',
-      'Accessories'
-    ] 
+    required: true
   },
   subcategory: { 
     type: String, 
@@ -79,8 +79,10 @@ const productSchema = new mongoose.Schema({
 
   // Colours, Sizes & Variants
   colours: [{ type: String }],
+  colors: [{ type: String }],
   sizes: [{ type: String }],
   variants: [variantSchema],
+  status: { type: String, enum: ['Active', 'Inactive'], default: 'Active' },
 
   countInStock: { 
     type: Number, 
@@ -96,6 +98,8 @@ const productSchema = new mongoose.Schema({
   isFeatured: { type: Boolean, default: false },
   isTrending: { type: Boolean, default: false },
   isBestSelling: { type: Boolean, default: false },
+  isBestSeller: { type: Boolean, default: false },
+  isNewArrival: { type: Boolean, default: false },
   isFlashSale: { type: Boolean, default: false },
   isSpecialOffer: { type: Boolean, default: false },
   flashSaleEndTime: { type: Date },
