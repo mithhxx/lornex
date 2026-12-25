@@ -125,7 +125,6 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
           profilePicture: res.data.picture,
         });
 
-        localStorage.setItem('userInfo', JSON.stringify(backendRes.data));
         onLoginSuccess(backendRes.data);
         resetAndClose();
       } catch (err) {
@@ -165,7 +164,6 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
           };
 
       const res = await axios.post(`${API_BASE}${endpoint}`, payload);
-      localStorage.setItem('userInfo', JSON.stringify(res.data));
       onLoginSuccess(res.data);
       resetAndClose();
     } catch (err) {
@@ -215,7 +213,6 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
       }
 
       const authenticatedUser = verifyRes.data?.user || verifyRes.data;
-      localStorage.setItem('userInfo', JSON.stringify(authenticatedUser));
       onLoginSuccess(authenticatedUser);
       resetAndClose();
     } catch (err) {

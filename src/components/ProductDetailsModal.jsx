@@ -2,6 +2,7 @@ import { useState, useEffect, memo } from 'react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
 import { API_BASE } from '../config';
+import StoreImage from './StoreImage';
 import {
   X,
   ShoppingCart,
@@ -18,13 +19,6 @@ import {
   Send,
   AlertTriangle
 } from 'lucide-react';
-
-const resolveImageUrl = (imgPath) => {
-  if (!imgPath) return '';
-  if (imgPath.startsWith('http://') || imgPath.startsWith('https://')) return imgPath;
-  const cleanPath = imgPath.startsWith('/') ? imgPath : `/${imgPath}`;
-  return `${API_BASE}${cleanPath}`;
-};
 
 const ProductDetailsModal = memo(
   ({ product, isOpen, onClose, onAddToCart, onBuyNow, isWished, onToggleWishlist, user }) => {
@@ -78,10 +72,12 @@ const ProductDetailsModal = memo(
 
     if (!product) return null;
 
-    const gallery =
-      product.images && product.images.length > 0
-        ? product.images
-        : [product.image || product.mainImage].filter(Boolean);
+    const gallery = Array.isArray(product.images)
+      ? product.images.filter(Boolean)
+      : [];
+    if (!gallery.length && (product.image || product.mainImage)) {
+      gallery.push(product.image || product.mainImage);
+    }
 
     const oldPrice = product.originalPrice || Math.round(product.price * 1.35);
     const discountPercent =
@@ -111,10 +107,10 @@ const ProductDetailsModal = memo(
       try {
         const res = await axios.get(`${API_BASE}/api/store/check-pincode/${pincode.trim()}`);
         setPincodeStatus(res.data);
-      } catch {
+      } catch (error) {
         setPincodeStatus({
-          available: true,
-          message: `Express delivery available in ${product.estimatedDeliveryDays || 4} days`,
+          available: false,
+          message: error.response?.data?.message || 'Could not check delivery availability. Please try again.',
         });
       } finally {
         setCheckingPin(false);
@@ -207,12 +203,9 @@ const ProductDetailsModal = memo(
                 {/* Left Product Image Gallery Section */}
                 <div className="md:col-span-6 relative bg-slate-950 p-6 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-white/10">
                   <div className="relative w-full aspect-square max-h-[360px] rounded-2xl overflow-hidden bg-slate-900 border border-white/10 group">
-                    <img
-                      src={resolveImageUrl(gallery[activeImgIdx] || product.image)}
+                    <StoreImage
+                      src={gallery[activeImgIdx] || product.image}
                       alt={product.name}
-                      onError={(e) => {
-                        e.currentTarget.style.opacity = '0.3';
-                      }}
                       className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                     <span className="absolute top-3 left-3 px-3 py-1 rounded-lg bg-gradient-to-r from-cyan-500 to-purple-600 text-white text-xs font-bold uppercase shadow">
@@ -232,7 +225,7 @@ const ProductDetailsModal = memo(
                             activeImgIdx === idx ? 'border-cyan-400 scale-105' : 'border-slate-800 opacity-60 hover:opacity-100'
                           }`}
                         >
-                          <img src={resolveImageUrl(img)} alt="" className="w-full h-full object-cover" />
+                          <StoreImage src={img} alt="" className="w-full h-full object-cover" />
                         </button>
                       ))}
                     </div>

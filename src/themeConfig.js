@@ -148,7 +148,7 @@ export const DEFAULT_CONFIG = {
   theme: DEFAULT_THEME,
 };
 
-export function applyStoreTheme(theme = DEFAULT_THEME) {
+export function applyStoreTheme(theme = DEFAULT_THEME, { persist = true } = {}) {
   if (typeof document === 'undefined') return;
 
   const root = document.documentElement;
@@ -194,9 +194,11 @@ export function applyStoreTheme(theme = DEFAULT_THEME) {
   root.style.setProperty('color-scheme', theme.id === 'clean-light' ? 'light' : 'dark');
   root.dataset.lornexTheme = theme.id || 'custom';
 
-  try {
-    window.localStorage.setItem('lornex_site_theme', JSON.stringify(theme));
-  } catch {
-    // The active theme still applies when browser storage is unavailable.
+  if (persist) {
+    try {
+      window.localStorage.setItem('lornex_site_theme', JSON.stringify(theme));
+    } catch {
+      // The active theme still applies when browser storage is unavailable.
+    }
   }
 }

@@ -5,6 +5,7 @@ import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
 import { API_BASE } from './config';
 import { applyStoreTheme, DEFAULT_CONFIG, DEFAULT_THEME } from './themeConfig';
+import StoreImage from './components/StoreImage';
 
 const adminEmails = new Set(
   (import.meta.env.VITE_ADMIN_EMAILS || '')
@@ -210,11 +211,22 @@ const readStorage = (key, fallback) => {
   }
 };
 
-const resolveImageUrl = (imgPath) => {
-  if (!imgPath) return '';
-  if (imgPath.startsWith('http://') || imgPath.startsWith('https://')) return imgPath;
-  const cleanPath = imgPath.startsWith('/') ? imgPath : `/${imgPath}`;
-  return `${API_BASE}${cleanPath}`;
+const writeStorage = (key, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const removeStorage = (key) => {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    return false;
+  }
+  return true;
 };
 
 const getCartItemKey = (item) =>
@@ -281,8 +293,8 @@ const ProductCard = memo(
         className="group cursor-pointer rounded-2xl bg-[#080d1a]/95 border-2 border-slate-800 hover:border-cyan-400 shadow-[0_10px_25px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col transform-gpu"
       >
         <div className="relative h-36 sm:h-56 overflow-hidden bg-[#04070f] border-b border-slate-800">
-          <img
-            src={resolveImageUrl(product.image || product.mainImage)}
+          <StoreImage
+            src={product.image || product.mainImage}
             alt={product.name}
             loading="lazy"
             decoding="async"
@@ -391,11 +403,16 @@ const ProductCard = memo(
 
 function App() {
   const [products, setProducts] = useState(DEFAULT_PRODUCTS);
+  const [categories, setCategories] = useState([]);
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false);
   const [banners, setBanners] = useState([]);
   const [activeBannerIdx, setActiveBannerIdx] = useState(0);
   const [storeConfig, setStoreConfig] = useState(DEFAULT_CONFIG);
   const [themeSettings, setThemeSettings] = useState(() => {
-    const savedTheme = readStorage('lornex_site_theme', DEFAULT_THEME);
+    const storedTheme = readStorage('lornex_site_theme', DEFAULT_THEME);
+    const savedTheme = storedTheme && typeof storedTheme === 'object' && !Array.isArray(storedTheme)
+      ? storedTheme
+      : DEFAULT_THEME;
     return {
       ...DEFAULT_THEME,
       ...savedTheme,
@@ -412,16 +429,37 @@ function App() {
   const [showFilters, setShowFilters] = useState(false);
 
   // Cart, Save For Later, Wishlist, Recently Viewed
-  const [cart, setCart] = useState(() => readStorage('lornexCart', []));
-  const [savedForLater, setSavedForLater] = useState(() => readStorage('lornexSaved', []));
-  const [wishlist, setWishlist] = useState(() => readStorage('lornexWishlist', []));
-  const [recentlyViewedIds, setRecentlyViewedIds] = useState(() => readStorage('lornexRecent', []));
+  const [cart, setCart] = useState(() => {
+    const storedCart = readStorage('lornexCart', []);
+    return Array.isArray(storedCart)
+      ? storedCart.filter((item) => item && typeof item === 'object')
+      : [];
+  });
+  const [savedForLater, setSavedForLater] = useState(() => {
+    const storedItems = readStorage('lornexSaved', []);
+    return Array.isArray(storedItems)
+      ? storedItems.filter((item) => item && typeof item === 'object')
+      : [];
+  });
+  const [wishlist, setWishlist] = useState(() => {
+    const storedItems = readStorage('lornexWishlist', []);
+    return Array.isArray(storedItems) ? storedItems : [];
+  });
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState(() => {
+    const storedIds = readStorage('lornexRecent', []);
+    return Array.isArray(storedIds) ? storedIds : [];
+  });
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [addedId, setAddedId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showAuth, setShowAuth] = useState(false);
-  const [user, setUser] = useState(() => readStorage('userInfo', null));
+  const [user, setUser] = useState(() => {
+    const storedUser = readStorage('userInfo', null);
+    return storedUser && typeof storedUser === 'object' && !Array.isArray(storedUser)
+      ? storedUser
+      : null;
+  });
   const isAdminUser = Boolean(
     user?.isAdmin ||
       (typeof user?.email === 'string' && adminEmails.has(user.email.trim().toLowerCase()))
@@ -476,6 +514,7 @@ function App() {
   const toastTimerRef = useRef(null);
   const copiedTimerRef = useRef(null);
   const addedTimerRef = useRef(null);
+  const storageWarningRef = useRef(false);
 
   const googleClientId =
     import.meta.env.VITE_GOOGLE_CLIENT_ID ||
@@ -489,6 +528,17 @@ function App() {
     toastTimerRef.current = setTimeout(() => setToastMsg(''), 2200);
   }, []);
 
+  const persistStorage = useCallback((key, value) => {
+    const saved = writeStorage(key, value);
+    if (!saved && !storageWarningRef.current) {
+      storageWarningRef.current = true;
+      triggerToast('Browser storage is unavailable. Changes may not survive a reload.');
+    } else if (saved) {
+      storageWarningRef.current = false;
+    }
+    return saved;
+  }, [triggerToast]);
+
   useEffect(() => {
     return () => {
       clearTimeout(toastTimerRef.current);
@@ -499,20 +549,20 @@ function App() {
 
   // Persist Cart, Saved, Wishlist, Recent locally
   useEffect(() => {
-    localStorage.setItem('lornexCart', JSON.stringify(cart));
-  }, [cart]);
+    persistStorage('lornexCart', cart);
+  }, [cart, persistStorage]);
 
   useEffect(() => {
-    localStorage.setItem('lornexSaved', JSON.stringify(savedForLater));
-  }, [savedForLater]);
+    persistStorage('lornexSaved', savedForLater);
+  }, [savedForLater, persistStorage]);
 
   useEffect(() => {
-    localStorage.setItem('lornexWishlist', JSON.stringify(wishlist));
-  }, [wishlist]);
+    persistStorage('lornexWishlist', wishlist);
+  }, [wishlist, persistStorage]);
 
   useEffect(() => {
-    localStorage.setItem('lornexRecent', JSON.stringify(recentlyViewedIds));
-  }, [recentlyViewedIds]);
+    persistStorage('lornexRecent', recentlyViewedIds);
+  }, [recentlyViewedIds, persistStorage]);
 
   useEffect(() => {
     applyStoreTheme({ ...themeSettings, backgroundColor: bgColor });
@@ -521,20 +571,44 @@ function App() {
   // Fetch Products, Home Banners & Store Config from Backend
   const fetchStoreData = useCallback(async () => {
     try {
-      const [prodRes, homeRes, configRes] = await Promise.allSettled([
+      const [prodRes, homeRes, configRes, categoryRes] = await Promise.allSettled([
         axios.get(`${API_BASE}/api/products`, { timeout: 5000 }),
         axios.get(`${API_BASE}/api/store/home-data`, { timeout: 5000 }),
         axios.get(`${API_BASE}/api/store/config`, { timeout: 5000 }),
+        axios.get(`${API_BASE}/api/categories`, { timeout: 5000 }),
       ]);
 
       if (prodRes.status === 'fulfilled') {
         const data = prodRes.value.data;
-        const items = Array.isArray(data) ? data : data.products || [];
-        if (items.length > 0) setProducts(items);
+        const items = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.products)
+            ? data.products
+            : Array.isArray(data?.data)
+              ? data.data
+              : null;
+        if (items) setProducts(items.filter((item) => item && typeof item === 'object'));
       }
 
       if (homeRes.status === 'fulfilled' && homeRes.value.data) {
-        setBanners(homeRes.value.data.banners || []);
+        const data = homeRes.value.data;
+        const nextBanners = Array.isArray(data) ? data : data.banners || data.data?.banners || [];
+        setBanners(Array.isArray(nextBanners)
+          ? nextBanners.filter((item) => item && typeof item === 'object')
+          : []);
+      }
+
+      if (categoryRes.status === 'fulfilled') {
+        const data = categoryRes.value.data;
+        const items = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.categories)
+            ? data.categories
+            : Array.isArray(data?.data)
+              ? data.data
+              : [];
+        setCategories(items.filter((item) => item && typeof item === 'object'));
+        setCategoriesLoaded(true);
       }
 
       if (configRes.status === 'fulfilled' && configRes.value.data) {
@@ -561,12 +635,15 @@ function App() {
           }));
         }
       }
+      if ([prodRes, homeRes, configRes].some((result) => result.status === 'rejected')) {
+        triggerToast('Some store data could not be synced. Showing available content.');
+      }
     } catch {
-      // Keep defaults if offline
+      triggerToast('Store data could not be loaded. Please refresh and try again.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [triggerToast]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -574,6 +651,15 @@ function App() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [showAdmin, fetchStoreData]);
+
+  const activeBanners = useMemo(
+    () => banners.filter((banner) =>
+      banner.isActive !== false &&
+      String(banner.isActive).toLowerCase() !== 'false' &&
+      String(banner.status || '').toLowerCase() !== 'inactive'
+    ),
+    [banners]
+  );
 
   // Fetch User Orders when Profile opens
   const fetchUserOrders = useCallback(async () => {
@@ -607,12 +693,12 @@ function App() {
 
   // Auto-rotate banners every 5 seconds
   useEffect(() => {
-    if (banners.length <= 1) return;
+    if (activeBanners.length <= 1) return;
     const interval = setInterval(() => {
-      setActiveBannerIdx((prev) => (prev + 1) % banners.length);
+      setActiveBannerIdx((prev) => (prev + 1) % activeBanners.length);
     }, 5000);
     return () => clearInterval(interval);
-  }, [banners.length]);
+  }, [activeBanners.length]);
 
   const availableBrands = useMemo(() => {
     const bSet = new Set();
@@ -621,6 +707,31 @@ function App() {
     });
     return ['All', ...Array.from(bSet)];
   }, [products]);
+
+  const storefrontCategories = useMemo(() => {
+    const hasCategoryRecords = categories.some((category) => category?.name);
+    const source = categoriesLoaded
+      ? hasCategoryRecords
+        ? categories.filter((category) =>
+            category?.name &&
+            String(category.status || '').toLowerCase() !== 'inactive' &&
+            category.isActive !== false
+          )
+        : [...new Set(products.map((product) => product.category).filter(Boolean))]
+          .map((name) => ({ name }))
+      : CATEGORY_VISUALS.slice(1);
+    const visuals = source.map((category) => {
+      const preset = CATEGORY_VISUALS.find((item) => item.name === category.name);
+      return {
+        name: category.name,
+        label: category.label || category.name,
+        subtitle: category.subtitle || category.description || preset?.subtitle || 'Explore collection',
+        image: category.image || category.imageUrl || preset?.image || '',
+        icon: preset?.icon || Package,
+      };
+    });
+    return [{ ...CATEGORY_VISUALS[0] }, ...visuals];
+  }, [categories, categoriesLoaded, products]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -686,8 +797,11 @@ function App() {
   const shippingFee = useMemo(() => {
     if (cartSubtotal === 0) return 0;
     if (appliedCoupon?.code === 'FREESHIP') return 0;
-    return cartSubtotal >= 999 ? 0 : 99;
-  }, [cartSubtotal, appliedCoupon]);
+    const shipping = storeConfig?.shipping || DEFAULT_CONFIG.shipping;
+    return cartSubtotal >= (shipping.freeShippingThreshold ?? 1999)
+      ? 0
+      : Number(shipping.standardCharge ?? 99);
+  }, [cartSubtotal, appliedCoupon, storeConfig]);
 
   const cartTotal = useMemo(() => {
     return Math.max(0, cartSubtotal - discountAmount + shippingFee);
@@ -857,10 +971,12 @@ function App() {
 
   const handleLogout = useCallback(() => {
     setUser(null);
-    localStorage.removeItem('userInfo');
+    const cleared = removeStorage('userInfo');
     setProfileOpen(false);
     setUserOrders([]);
-    triggerToast('Logged out successfully');
+    triggerToast(cleared
+      ? 'Logged out successfully.'
+      : 'Logged out for this session, but browser storage could not be cleared.');
   }, [triggerToast]);
 
   const handleUpdateProfile = useCallback(
@@ -872,21 +988,24 @@ function App() {
         name: editProfileData.name.trim() || user.name,
         mobile: editProfileData.mobile.trim(),
       };
-      try {
-        if (user._id) {
+      if (user._id) {
+        try {
           await axios.put(`${API_BASE}/api/users/${user._id}`, {
             name: updatedUser.name,
             mobile: updatedUser.mobile,
           });
+        } catch (error) {
+          triggerToast(error.response?.data?.message || 'Could not save your profile. Please try again.');
+          return;
         }
-      } catch {
-        // Persist locally if backend route differs
       }
       setUser(updatedUser);
-      localStorage.setItem('userInfo', JSON.stringify(updatedUser));
-      triggerToast('Profile updated');
+      const saved = persistStorage('userInfo', updatedUser);
+      triggerToast(user._id
+        ? saved ? 'Profile updated.' : 'Profile updated for this session; browser storage is unavailable.'
+        : 'Profile updated for this session only; no account is linked.');
     },
-    [user, editProfileData, triggerToast]
+    [user, editProfileData, persistStorage, triggerToast]
   );
 
   const handleAddAddress = useCallback(
@@ -903,7 +1022,7 @@ function App() {
       const addr = { ...newAddress, id: Date.now() };
       const updatedUser = { ...user, addresses: [...(user.addresses || []), addr] };
       setUser(updatedUser);
-      localStorage.setItem('userInfo', JSON.stringify(updatedUser));
+      const saved = persistStorage('userInfo', updatedUser);
       setNewAddress({
         fullName: '',
         phone: '',
@@ -912,9 +1031,9 @@ function App() {
         state: 'Kerala',
         pincode: '',
       });
-      triggerToast('Address saved');
+      triggerToast(saved ? 'Address saved.' : 'Address saved for this session; browser storage is unavailable.');
     },
-    [user, newAddress, triggerToast]
+    [user, newAddress, persistStorage, triggerToast]
   );
 
   const handleDeleteAddress = useCallback(
@@ -923,19 +1042,23 @@ function App() {
       const next = (user.addresses || []).filter((_, i) => i !== idx);
       const updatedUser = { ...user, addresses: next };
       setUser(updatedUser);
-      localStorage.setItem('userInfo', JSON.stringify(updatedUser));
-      triggerToast('Address removed');
+      const saved = persistStorage('userInfo', updatedUser);
+      triggerToast(saved ? 'Address removed.' : 'Address removed for this session; browser storage is unavailable.');
     },
-    [user, triggerToast]
+    [user, persistStorage, triggerToast]
   );
 
   const handleSubmitSupport = useCallback(
     async (e) => {
       e.preventDefault();
       try {
-        await axios.post(`${API_BASE}/api/support`, supportForm);
-      } catch {
-        // Fallback confirmation even if offline
+        const response = await axios.post(`${API_BASE}/api/support`, supportForm);
+        if (response.data?.success === false) {
+          throw new Error(response.data.message || 'Support request was not accepted.');
+        }
+      } catch (error) {
+        triggerToast(error.response?.data?.message || error.message || 'Could not send your support request.');
+        return;
       }
       setSupportSubmitted(true);
       triggerToast('Support request sent');
@@ -947,7 +1070,9 @@ function App() {
     setCmsModalData({ title, content });
   }, []);
 
-  const currentBanner = banners.length > 0 ? banners[activeBannerIdx % banners.length] : null;
+  const currentBanner = activeBanners.length > 0
+    ? activeBanners[activeBannerIdx % activeBanners.length]
+    : null;
   const homepageSections = storeConfig?.homepageSections || DEFAULT_CONFIG.homepageSections;
   const homepageSectionStyle = (id) => {
     const index = homepageSections.findIndex((section) => section.id === id);
@@ -956,6 +1081,18 @@ function App() {
       display: section?.enabled === false ? 'none' : undefined,
       order: index < 0 ? 99 : index,
     };
+  };
+  const handleBannerAction = () => {
+    const link = currentBanner?.buttonLink?.trim();
+    if (!link || link === '#products' || link === '/#products') {
+      scrollToCatalog();
+    } else if (/^https?:\/\//i.test(link)) {
+      window.open(link, '_blank', 'noopener,noreferrer');
+    } else if (link === '/admin') {
+      navigate(link);
+    } else {
+      scrollToCatalog();
+    }
   };
 
   return (
@@ -1206,10 +1343,10 @@ function App() {
             <main className="max-w-7xl mx-auto flex flex-col gap-6 px-3 py-4 sm:gap-10 sm:px-6 sm:py-6">
               {/* Hero Banner */}
               <section style={homepageSectionStyle('hero')} className="relative rounded-3xl overflow-hidden border-2 border-slate-800 shadow-[0_15px_40px_rgba(0,0,0,0.75)] min-h-[220px] sm:min-h-[340px] flex items-end">
-                <img
+                <StoreImage
                   src={
                     currentBanner
-                      ? resolveImageUrl(currentBanner.image || currentBanner.imageUrl)
+                      ? currentBanner.image || currentBanner.imageUrl
                       : 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1400&q=90'
                   }
                   alt={currentBanner?.title || 'Lornex Flagship Tech'}
@@ -1235,11 +1372,11 @@ function App() {
                   <div className="mt-4 sm:mt-6 flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      onClick={scrollToCatalog}
+                      onClick={handleBannerAction}
                       className="px-5 py-2.5 sm:px-7 sm:py-3 rounded-xl font-black text-xs sm:text-base text-slate-950 flex items-center gap-2 cursor-pointer active:scale-95 transition-transform shadow-lg"
                       style={{ background: `linear-gradient(to right, ${primaryColor}, #2563eb)` }}
                     >
-                      {currentBanner?.ctaText || 'Shop Catalog'} <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5" />
+                      {currentBanner?.buttonText || currentBanner?.ctaText || 'Shop Catalog'} <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
                     <button
                       type="button"
@@ -1254,12 +1391,12 @@ function App() {
                   </div>
                 </div>
 
-                {banners.length > 1 && (
+                {activeBanners.length > 1 && (
                   <>
                     <button
                       type="button"
                       aria-label="Previous banner"
-                      onClick={() => setActiveBannerIdx((prev) => (prev - 1 + banners.length) % banners.length)}
+                      onClick={() => setActiveBannerIdx((prev) => (prev - 1 + activeBanners.length) % activeBanners.length)}
                       className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-black/60 border border-white/20 flex items-center justify-center cursor-pointer"
                     >
                       <ChevronLeft className="w-5 h-5" />
@@ -1267,22 +1404,22 @@ function App() {
                     <button
                       type="button"
                       aria-label="Next banner"
-                      onClick={() => setActiveBannerIdx((prev) => (prev + 1) % banners.length)}
+                      onClick={() => setActiveBannerIdx((prev) => (prev + 1) % activeBanners.length)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-black/60 border border-white/20 flex items-center justify-center cursor-pointer"
                     >
                       <ChevronRight className="w-5 h-5" />
                     </button>
                     <div className="absolute bottom-3 right-4 z-10 flex items-center gap-1.5">
-                      {banners.map((_, idx) => (
+                      {activeBanners.map((_, idx) => (
                         <button
                           key={idx}
                           type="button"
                           aria-label={`Slide ${idx + 1}`}
                           onClick={() => setActiveBannerIdx(idx)}
                           className={`h-2 rounded-full transition-all cursor-pointer ${
-                            idx === activeBannerIdx % banners.length ? 'w-6' : 'w-2 bg-white/40'
+                            idx === activeBannerIdx % activeBanners.length ? 'w-6' : 'w-2 bg-white/40'
                           }`}
-                          style={idx === activeBannerIdx % banners.length ? { backgroundColor: primaryColor } : undefined}
+                          style={idx === activeBannerIdx % activeBanners.length ? { backgroundColor: primaryColor } : undefined}
                         />
                       ))}
                     </div>
@@ -1325,7 +1462,7 @@ function App() {
                   )}
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-                  {CATEGORY_VISUALS.map((cat) => {
+                  {storefrontCategories.map((cat) => {
                     const Icon = cat.icon;
                     const active = selectedCategory === cat.name;
                     return (
@@ -1341,7 +1478,7 @@ function App() {
                         }`}
                         style={active ? { borderColor: primaryColor } : undefined}
                       >
-                        <img
+                        <StoreImage
                           src={cat.image}
                           alt={cat.label}
                           loading="lazy"
@@ -1557,8 +1694,8 @@ function App() {
                         onClick={() => handleSelectProduct(item)}
                         className="shrink-0 w-44 rounded-2xl bg-[#080d1a]/95 border border-slate-800 hover:border-cyan-400 overflow-hidden text-left cursor-pointer"
                       >
-                        <img
-                          src={resolveImageUrl(item.image || item.mainImage)}
+                        <StoreImage
+                          src={item.image || item.mainImage}
                           alt={item.name}
                           className="w-full h-24 object-cover"
                         />
@@ -1777,8 +1914,8 @@ function App() {
                             key={getCartItemKey(item)}
                             className="rounded-2xl bg-[#080d1a] border border-slate-800 p-3 flex gap-3"
                           >
-                            <img
-                              src={resolveImageUrl(item.image || item.mainImage)}
+                            <StoreImage
+                              src={item.image || item.mainImage}
                               alt={item.name}
                               className="w-20 h-20 rounded-xl object-cover shrink-0 bg-slate-950"
                             />
@@ -1844,8 +1981,8 @@ function App() {
                             className="rounded-xl bg-[#080d1a]/80 border border-slate-800 p-2.5 flex items-center justify-between gap-2"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <img
-                                src={resolveImageUrl(item.image || item.mainImage)}
+                              <StoreImage
+                                src={item.image || item.mainImage}
                                 alt={item.name}
                                 className="w-11 h-11 rounded-lg object-cover shrink-0"
                               />
@@ -2008,8 +2145,8 @@ function App() {
                           key={item._id}
                           className="rounded-2xl bg-[#080d1a] border border-slate-800 p-3 flex items-center gap-3"
                         >
-                          <img
-                            src={resolveImageUrl(item.image || item.mainImage)}
+                          <StoreImage
+                            src={item.image || item.mainImage}
                             alt={item.name}
                             className="w-16 h-16 rounded-xl object-cover shrink-0"
                           />
@@ -2481,9 +2618,11 @@ function App() {
                 onClose={() => setShowAuth(false)}
                 onLoginSuccess={(userData) => {
                   setUser(userData);
-                  localStorage.setItem('userInfo', JSON.stringify(userData));
+                  const saved = persistStorage('userInfo', userData);
                   setShowAuth(false);
-                  triggerToast(`Welcome, ${userData?.name || 'User'}!`);
+                  triggerToast(saved
+                    ? `Welcome, ${userData?.name || 'User'}!`
+                    : 'Signed in for this session; browser storage is unavailable.');
                 }}
               />
             </Suspense>

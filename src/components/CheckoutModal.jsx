@@ -2,6 +2,7 @@ import { useState, useEffect, memo } from 'react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
 import { API_BASE } from '../config';
+import StoreImage from './StoreImage';
 import {
   X,
   MapPin,
@@ -120,12 +121,14 @@ const CheckoutModal = memo(
     }, [isOpen, user]);
 
     // Dynamic Shipping & GST from StoreConfig
-    const freeThreshold = storeConfig?.shipping?.freeShippingThreshold ?? 999;
-    const baseDelivery = storeConfig?.shipping?.standardCharge ?? 79;
+    const freeThreshold = storeConfig?.shipping?.freeShippingThreshold ?? 1999;
+    const baseDelivery = storeConfig?.shipping?.standardCharge ?? 99;
     const deliveryCharge =
       totalAmount >= freeThreshold || appliedCoupon?.code === 'FREESHIP' ? 0 : baseDelivery;
 
-    const gstPercent = storeConfig?.tax?.enableGst ? storeConfig?.tax?.gstPercentage || 18 : 0;
+    const gstPercent = storeConfig?.tax?.enableGst === false
+      ? 0
+      : Number(storeConfig?.tax?.gstPercentage ?? storeConfig?.taxRate ?? 0);
     const taxAmount = Math.round((totalAmount * gstPercent) / 100);
 
     const grandTotal = Math.max(0, totalAmount + deliveryCharge + taxAmount - giftCardDiscount);
@@ -671,7 +674,7 @@ const CheckoutModal = memo(
                             key={`${item._id}-${item.selectedColour}`}
                             className="p-3 rounded-xl bg-[#080d1a] border border-slate-800 flex items-center gap-3"
                           >
-                            <img
+                            <StoreImage
                               src={item.image || item.mainImage}
                               alt={item.name}
                               className="w-14 h-14 rounded-lg object-cover shrink-0"

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from '../config';
 import { applyStoreTheme, DEFAULT_CONFIG, DEFAULT_THEME, THEME_PRESETS } from '../themeConfig';
+import StoreImage from './StoreImage';
 import {
   LayoutDashboard, Package, Layers, ShoppingBag, Users, CreditCard,
   AlertTriangle, Ticket, MonitorPlay, LayoutTemplate, Palette, Truck,
@@ -79,11 +80,11 @@ const READ_FALLBACKS = {
 };
 
 function normalizeList(data, key) {
-  if (Array.isArray(data)) return data;
+  if (Array.isArray(data)) return data.filter((item) => item && typeof item === 'object');
   if (!data || typeof data !== 'object') return [];
-  if (Array.isArray(data[key])) return data[key];
-  if (Array.isArray(data.data)) return data.data;
-  if (Array.isArray(data.results)) return data.results;
+  if (Array.isArray(data[key])) return normalizeList(data[key], key);
+  if (Array.isArray(data.data)) return normalizeList(data.data, key);
+  if (Array.isArray(data.results)) return normalizeList(data.results, key);
   return [];
 }
 
@@ -100,11 +101,26 @@ function displayValue(value) {
   return String(value);
 }
 
+function readAdminSession() {
+  try {
+    return typeof window !== 'undefined' &&
+      window.localStorage.getItem('lornex_admin_auth') === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function clearAdminSession() {
+  try {
+    window.localStorage.removeItem('lornex_admin_auth');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export default function AdminDashboard() {
-  const [isAuthenticated, setIsAuthenticated] = useState(
-    () => typeof window !== 'undefined' &&
-      window.localStorage.getItem('lornex_admin_auth') === 'true'
-  );
+  const [isAuthenticated, setIsAuthenticated] = useState(readAdminSession);
   const [loginEmail, setLoginEmail] = useState('admin@lornex.in');
   const [loginPass, setLoginPass] = useState('');
   const [authError, setAuthError] = useState('');
@@ -114,6 +130,7 @@ export default function AdminDashboard() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [toast, setToast] = useState(null);
   const [loading, setLoading] = useState(false);
+  const toastTimeoutRef = useRef(null);
 
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -130,6 +147,9 @@ export default function AdminDashboard() {
   const [editingProduct, setEditingProduct] = useState(null);
   const [productSaving, setProductSaving] = useState(false);
   const [productForm, setProductForm] = useState(EMPTY_PRODUCT);
+  const [recordModal, setRecordModal] = useState(null);
+  const [recordSaving, setRecordSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   const [orderStatusFilter, setOrderStatusFilter] = useState('ALL');
   const [configDraft, setConfigDraft] = useState(DEFAULT_CONFIG);
@@ -137,8 +157,11 @@ export default function AdminDashboard() {
 
   const notify = useCallback((msg, type = 'success') => {
     setToast({ msg, type });
-    window.setTimeout(() => setToast(null), 3200);
+    window.clearTimeout(toastTimeoutRef.current);
+    toastTimeoutRef.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  useEffect(() => () => window.clearTimeout(toastTimeoutRef.current), []);
 
   const requestJson = useCallback(async (path, options) => {
     const headers = new Headers(options?.headers || {});
@@ -152,29 +175,36 @@ export default function AdminDashboard() {
       // A malformed optional profile must not prevent public admin data reads.
     }
 
-    const response = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers,
-    });
-    const text = await response.text();
-    let data = null;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(`${API_BASE}${path}`, {
+        ...options,
+        headers,
+        signal: options?.signal || controller.signal,
+      });
+      const text = await response.text();
+      let data = null;
 
-    if (text) {
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = text;
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = text;
+        }
       }
-    }
 
-    if (!response.ok) {
-      const message = data && typeof data === 'object' && data.message;
-      const error = new Error(message || `Request failed (${response.status}).`);
-      error.status = response.status;
-      throw error;
-    }
+      if (!response.ok) {
+        const message = data && typeof data === 'object' && data.message;
+        const error = new Error(message || `Request failed (${response.status}).`);
+        error.status = response.status;
+        throw error;
+      }
 
-    return data;
+      return data;
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
   }, []);
 
   const loadResource = useCallback(async (key) => {
@@ -200,39 +230,45 @@ export default function AdminDashboard() {
       const dataByKey = {};
       const failures = [];
 
+      const successfulKeys = new Set();
       results.forEach((result, index) => {
         const key = keys[index];
         if (result.status === 'fulfilled') {
           dataByKey[key] = result.value;
+          successfulKeys.add(key);
         } else {
           failures.push(key);
         }
       });
 
-      setProducts(normalizeList(dataByKey.products, 'products'));
-      setCategories(normalizeList(dataByKey.categories, 'categories'));
-      setOrders(normalizeList(dataByKey.orders, 'orders'));
-      setRegisteredUsers(normalizeList(dataByKey.customers, 'users'));
-      setCoupons(normalizeList(dataByKey.coupons, 'coupons'));
-      setGiftCards(normalizeList(dataByKey.giftcards, 'giftcards'));
-      setSupportTickets(normalizeList(dataByKey.support, 'tickets'));
-      setBanners(normalizeList(dataByKey.banners, 'banners'));
-      setReviews(normalizeList(dataByKey.reviews, 'reviews'));
+      if (successfulKeys.has('products')) setProducts(normalizeList(dataByKey.products, 'products'));
+      if (successfulKeys.has('categories')) setCategories(normalizeList(dataByKey.categories, 'categories'));
+      if (successfulKeys.has('orders')) setOrders(normalizeList(dataByKey.orders, 'orders'));
+      if (successfulKeys.has('customers')) setRegisteredUsers(normalizeList(dataByKey.customers, 'users'));
+      if (successfulKeys.has('coupons')) setCoupons(normalizeList(dataByKey.coupons, 'coupons'));
+      if (successfulKeys.has('giftcards')) setGiftCards(normalizeList(dataByKey.giftcards, 'giftcards'));
+      if (successfulKeys.has('support')) setSupportTickets(normalizeList(dataByKey.support, 'tickets'));
+      if (successfulKeys.has('banners')) {
+        setBanners(normalizeList(dataByKey.banners, 'banners'));
+      }
+      if (successfulKeys.has('reviews')) setReviews(normalizeList(dataByKey.reviews, 'reviews'));
 
-      const responseConfig = dataByKey.config?.config || dataByKey.config;
-      const fetchedConfig = responseConfig && typeof responseConfig === 'object' && !Array.isArray(responseConfig)
-        ? responseConfig
-        : {};
-      const nextConfig = {
-        ...DEFAULT_CONFIG,
-        ...fetchedConfig,
-        homepageSections: fetchedConfig.homepageSections ?? DEFAULT_CONFIG.homepageSections,
-        shipping: { ...DEFAULT_CONFIG.shipping, ...(fetchedConfig.shipping || {}) },
-        theme: { ...DEFAULT_THEME, ...(fetchedConfig.theme || {}) },
-      };
-      setConfig(nextConfig);
-      setConfigDraft(nextConfig);
-      applyStoreTheme(nextConfig.theme);
+      if (successfulKeys.has('config')) {
+        const responseConfig = dataByKey.config?.config || dataByKey.config;
+        const fetchedConfig = responseConfig && typeof responseConfig === 'object' && !Array.isArray(responseConfig)
+          ? responseConfig
+          : {};
+        const nextConfig = {
+          ...DEFAULT_CONFIG,
+          ...fetchedConfig,
+          homepageSections: fetchedConfig.homepageSections ?? DEFAULT_CONFIG.homepageSections,
+          shipping: { ...DEFAULT_CONFIG.shipping, ...(fetchedConfig.shipping || {}) },
+          theme: { ...DEFAULT_THEME, ...(fetchedConfig.theme || {}) },
+        };
+        setConfig(nextConfig);
+        setConfigDraft(nextConfig);
+        applyStoreTheme(nextConfig.theme);
+      }
 
       if (failures.length) {
         notify(`Some data could not be loaded: ${failures.join(', ')}`, 'error');
@@ -253,10 +289,21 @@ export default function AdminDashboard() {
 
   const handleAdminLogin = (event) => {
     event.preventDefault();
-    const savedPass = localStorage.getItem('lornex_admin_pass') || 'lornex2026';
+    let savedPass;
+    try {
+      savedPass = localStorage.getItem('lornex_admin_pass') || 'lornex2026';
+    } catch {
+      setAuthError('Browser storage is unavailable. Enable storage to sign in.');
+      return;
+    }
 
     if (loginEmail.trim().toLowerCase() === 'admin@lornex.in' && loginPass === savedPass) {
-      localStorage.setItem('lornex_admin_auth', 'true');
+      try {
+        localStorage.setItem('lornex_admin_auth', 'true');
+      } catch {
+        setAuthError('Browser storage is unavailable. Enable storage to sign in.');
+        return;
+      }
       setIsAuthenticated(true);
       setAuthError('');
       return;
@@ -299,14 +346,17 @@ export default function AdminDashboard() {
     setProductModalOpen(true);
   };
 
-  const handleDeviceFileUpload = async (fileList) => {
-    if (!fileList?.length) return;
-
+  const uploadImages = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return [];
+    if (files.some((file) => !file.type.startsWith('image/'))) {
+      throw new Error('Choose image files only.');
+    }
     const formData = new FormData();
-    Array.from(fileList).forEach((file) => formData.append('files', file));
+    files.forEach((file) => formData.append('files', file));
 
     try {
-      setLoading(true);
+      setUploading(true);
       const data = await requestJson('/api/admin/upload', {
         method: 'POST',
         body: formData,
@@ -314,7 +364,15 @@ export default function AdminDashboard() {
       const urls = Array.isArray(data?.urls) ? data.urls : [];
 
       if (!urls.length) throw new Error('The server did not return uploaded image URLs.');
+      return urls;
+    } finally {
+      setUploading(false);
+    }
+  };
 
+  const handleDeviceFileUpload = async (fileList) => {
+    try {
+      const urls = await uploadImages(fileList);
       setProductForm((previous) => {
         const images = [...previous.images, ...urls];
         return { ...previous, images, mainImage: previous.mainImage || images[0] };
@@ -322,8 +380,19 @@ export default function AdminDashboard() {
       notify('Images uploaded.');
     } catch (error) {
       notify(error.message || 'File upload failed.', 'error');
-    } finally {
-      setLoading(false);
+    }
+  };
+
+  const handleRecordFileUpload = async (fileList) => {
+    try {
+      const [image] = await uploadImages(fileList);
+      if (!image) return;
+      setRecordModal((previous) => previous
+        ? { ...previous, form: { ...previous.form, image } }
+        : previous);
+      notify('Image uploaded.');
+    } catch (error) {
+      notify(error.message || 'File upload failed.', 'error');
     }
   };
 
@@ -342,7 +411,7 @@ export default function AdminDashboard() {
     const discountPrice = Number(productForm.discountPrice || 0);
     const stock = Number(productForm.stock || 0);
 
-    if (!productForm.name.trim()) {
+    if (!String(productForm.name || '').trim()) {
       notify('Enter a name for the product.', 'error');
       return;
     }
@@ -435,11 +504,6 @@ export default function AdminDashboard() {
         ? { shipping: { ...(config?.shipping || DEFAULT_CONFIG.shipping), ...updatedFields.shipping } }
         : {}),
     };
-    setConfig(nextConfig);
-    setConfigDraft(nextConfig);
-
-    if (updatedFields.theme) applyStoreTheme(nextConfig.theme);
-
     try {
       setConfigSaving(true);
       const options = {
@@ -453,11 +517,101 @@ export default function AdminDashboard() {
         if (error.status !== 404 && error.status !== 405) throw error;
         await requestJson(READ_FALLBACKS.config[0], options);
       }
+      setConfig(nextConfig);
+      setConfigDraft(nextConfig);
+      if (updatedFields.theme) applyStoreTheme(nextConfig.theme);
       notify(message);
     } catch (error) {
       notify(error.message || 'Could not save settings.', 'error');
     } finally {
       setConfigSaving(false);
+    }
+  };
+
+  const openRecordModal = (type, record = null) => {
+    const form = type === 'categories'
+      ? {
+          name: record?.name || '',
+          status: record?.status || 'Active',
+          image: record?.image || '',
+          subcategories: Array.isArray(record?.subcategories)
+            ? record.subcategories.join(', ')
+            : record?.subcategories || '',
+        }
+      : {
+          title: record?.title || '',
+          subtitle: record?.subtitle || '',
+          description: record?.description || '',
+          image: record?.image || record?.imageUrl || '',
+          buttonText: record?.buttonText || record?.ctaText || '',
+          buttonLink: record?.buttonLink || '',
+          isActive: record?.isActive !== false,
+        };
+    setRecordModal({ type, record, form });
+  };
+
+  const handleSaveRecord = async (event) => {
+    event.preventDefault();
+    if (!recordModal) return;
+    const { type, record, form } = recordModal;
+    const id = record?._id || record?.id;
+    const payload = type === 'categories'
+      ? {
+          ...form,
+          name: form.name.trim(),
+          subcategories: String(form.subcategories || '')
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean),
+        }
+      : {
+          ...form,
+          title: form.title.trim(),
+          imageUrl: form.image,
+          ctaText: form.buttonText,
+        };
+
+    if (!payload.name && type === 'categories') {
+      notify('Enter a category name.', 'error');
+      return;
+    }
+    if (!payload.title && type === 'banners') {
+      notify('Enter a banner title.', 'error');
+      return;
+    }
+
+    try {
+      setRecordSaving(true);
+      await requestJson(
+        id ? `${ENDPOINTS[type]}/${encodeURIComponent(id)}` : ENDPOINTS[type],
+        {
+          method: id ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }
+      );
+      setRecordModal(null);
+      notify(type === 'categories' ? 'Category saved.' : 'Banner saved.');
+      await loadAllData();
+    } catch (error) {
+      notify(error.message || 'Could not save changes.', 'error');
+    } finally {
+      setRecordSaving(false);
+    }
+  };
+
+  const handleDeleteRecord = async (type, record) => {
+    const id = record?._id || record?.id;
+    const label = type === 'categories' ? 'category' : 'banner';
+    if (!id || !window.confirm(`Delete this ${label}?`)) return;
+    try {
+      await requestJson(`${ENDPOINTS[type]}/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      notify(`${label[0].toUpperCase()}${label.slice(1)} deleted.`);
+      await loadAllData();
+    } catch (error) {
+      notify(error.message || `Could not delete ${label}.`, 'error');
     }
   };
 
@@ -605,10 +759,10 @@ export default function AdminDashboard() {
             label: 'Actions',
             render: (row) => (
               <div className="flex gap-2">
-                <button onClick={() => openEditProductModal(row)} className="icon-button" title="Edit product">
+                <button type="button" onClick={() => openEditProductModal(row)} className="icon-button" title="Edit product" aria-label="Edit product">
                   <Edit3 size={16} />
                 </button>
-                <button onClick={() => handleDeleteProduct(row)} className="icon-button text-rose-300" title="Delete product">
+                <button type="button" onClick={() => handleDeleteProduct(row)} className="icon-button text-rose-300" title="Delete product" aria-label="Delete product">
                   <Trash2 size={16} />
                 </button>
               </div>
@@ -621,8 +775,28 @@ export default function AdminDashboard() {
           { key: 'name', label: 'Category' },
           { key: 'status', label: 'Status' },
           { key: 'subcategories', label: 'Subcategories' },
-          { key: 'image', label: 'Image', render: (row) => row.image ? 'Image set' : '—' },
-        ]);
+          {
+            key: 'image',
+            label: 'Image',
+            render: (row) => (
+              <StoreImage src={row.image} alt={row.name || 'Category'} className="h-12 w-16 rounded-lg object-cover" />
+            ),
+          },
+          {
+            key: 'actions',
+            label: 'Actions',
+            render: (row) => (
+              <div className="flex gap-2">
+                <button type="button" onClick={() => openRecordModal('categories', row)} className="icon-button" title="Edit category" aria-label="Edit category">
+                  <Edit3 size={16} />
+                </button>
+                <button type="button" onClick={() => handleDeleteRecord('categories', row)} className="icon-button text-rose-300" title="Delete category" aria-label="Delete category">
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            ),
+          },
+        ], <button type="button" onClick={() => openRecordModal('categories')} className="primary-button"><Plus size={16} /> Add Category</button>);
 
       case 'orders':
         return (
@@ -723,11 +897,32 @@ export default function AdminDashboard() {
       case 'banners':
         return tableFor('Banner Manager', banners, [
           { key: 'title', label: 'Title' },
+          {
+            key: 'image',
+            label: 'Image',
+            render: (row) => (
+              <StoreImage src={row.image || row.imageUrl} alt={row.title || 'Banner'} className="h-12 w-20 rounded-lg object-cover" />
+            ),
+          },
           { key: 'description', label: 'Description' },
-          { key: 'buttonText', label: 'Button' },
+          { key: 'buttonText', label: 'Button', render: (row) => row.buttonText || row.ctaText || '—' },
           { key: 'buttonLink', label: 'Link' },
-          { key: 'isActive', label: 'Active' },
-        ]);
+          { key: 'isActive', label: 'Active', render: (row) => row.isActive === false ? 'No' : 'Yes' },
+          {
+            key: 'actions',
+            label: 'Actions',
+            render: (row) => (
+              <div className="flex gap-2">
+                <button type="button" onClick={() => openRecordModal('banners', row)} className="icon-button" title="Edit banner" aria-label="Edit banner">
+                  <Edit3 size={16} />
+                </button>
+                <button type="button" onClick={() => handleDeleteRecord('banners', row)} className="icon-button text-rose-300" title="Delete banner" aria-label="Delete banner">
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            ),
+          },
+        ], <button type="button" onClick={() => openRecordModal('banners')} className="primary-button"><Plus size={16} /> Add Banner</button>);
 
       case 'reviews':
         return tableFor('Reviews & Ratings', reviews, [
@@ -816,16 +1011,16 @@ export default function AdminDashboard() {
           <Panel title={activeTab === 'tax' ? 'GST & Tax Settings' : 'Shipping & Pincode Settings'}>
             {configDraft ? (
               <div className="grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Standard delivery charge (₹)" type="number" value={shipping.standardCharge ?? ''} onChange={(value) => setConfigDraft({
+                <Field label="Standard delivery charge (₹)" type="number" min="0" value={shipping.standardCharge ?? ''} onChange={(value) => setConfigDraft({
                   ...configDraft, shipping: { ...shipping, standardCharge: Number(value) },
                 })} />
-                <Field label="Free shipping minimum (₹)" type="number" value={shipping.freeShippingThreshold ?? ''} onChange={(value) => setConfigDraft({
+                <Field label="Free shipping minimum (₹)" type="number" min="0" value={shipping.freeShippingThreshold ?? ''} onChange={(value) => setConfigDraft({
                   ...configDraft, shipping: { ...shipping, freeShippingThreshold: Number(value) },
                 })} />
-                <Field label="COD advance payment (%)" type="number" value={shipping.codAdvancePercent ?? 20} onChange={(value) => setConfigDraft({
+                <Field label="COD advance payment (%)" type="number" min="0" max="100" value={shipping.codAdvancePercent ?? 20} onChange={(value) => setConfigDraft({
                   ...configDraft, shipping: { ...shipping, codAdvancePercent: Number(value) },
                 })} />
-                <Field label="GST / tax rate (%)" type="number" value={configDraft.taxRate ?? ''} onChange={(value) => setConfigDraft({
+                <Field label="GST / tax rate (%)" type="number" min="0" max="100" value={configDraft.taxRate ?? ''} onChange={(value) => setConfigDraft({
                   ...configDraft, taxRate: Number(value),
                 })} />
                 <label className="text-xs font-bold text-slate-400 sm:col-span-2">
@@ -858,7 +1053,7 @@ export default function AdminDashboard() {
         const updateTheme = (key, value) => {
           const nextTheme = { ...theme, [key]: value, id: 'custom', name: 'Custom' };
           setConfigDraft({ ...(configDraft || {}), theme: nextTheme });
-          applyStoreTheme(nextTheme);
+          applyStoreTheme(nextTheme, { persist: false });
         };
         return (
           <Panel title="Live Theme Editor">
@@ -874,7 +1069,7 @@ export default function AdminDashboard() {
                         aria-pressed={selected}
                         onClick={() => {
                           setConfigDraft({ ...configDraft, theme: { ...preset } });
-                          applyStoreTheme(preset);
+                          applyStoreTheme(preset, { persist: false });
                         }}
                         className="rounded-xl border p-3 text-left transition hover:brightness-110"
                         style={{
@@ -1039,8 +1234,9 @@ export default function AdminDashboard() {
             <button
               className="secondary-button mt-4"
               onClick={() => {
-                localStorage.removeItem('lornex_admin_auth');
+                const cleared = clearAdminSession();
                 setIsAuthenticated(false);
+                if (!cleared) setAuthError('Could not clear the saved admin session from browser storage.');
               }}
             ><LogOut size={16} /> Logout Admin</button>
           </Panel>
@@ -1136,8 +1332,9 @@ export default function AdminDashboard() {
           <div className="border-t border-slate-800 p-4">
             <button
               onClick={() => {
-                localStorage.removeItem('lornex_admin_auth');
+                const cleared = clearAdminSession();
                 setIsAuthenticated(false);
+                if (!cleared) setAuthError('Could not clear the saved admin session from browser storage.');
               }}
               className="secondary-button w-full border-rose-500/30 text-rose-300 hover:bg-rose-950/40"
             ><LogOut size={16} /> Logout Admin</button>
@@ -1233,12 +1430,13 @@ export default function AdminDashboard() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h3 className="font-bold">Product images</h3>
                 <label className="secondary-button cursor-pointer">
-                  <Upload size={16} /> Upload images
+                  <Upload size={16} /> {uploading ? 'Uploading…' : 'Upload images'}
                   <input
                     type="file"
                     accept="image/*"
                     multiple
                     className="hidden"
+                    disabled={uploading}
                     onChange={(event) => {
                       handleDeviceFileUpload(event.target.files);
                       event.target.value = '';
@@ -1261,7 +1459,7 @@ export default function AdminDashboard() {
                         onClick={() => setProductForm({ ...productForm, mainImage: image })}
                         className={`h-20 w-20 overflow-hidden rounded-lg border ${productForm.mainImage === image ? 'border-cyan-400' : 'border-slate-700'}`}
                         title="Set as main image"
-                      ><img src={image} alt={`Product ${index + 1}`} className="h-full w-full object-cover" /></button>
+                      ><StoreImage src={image} alt={`Product ${index + 1}`} className="h-full w-full object-cover" /></button>
                       <button
                         type="button"
                         className="absolute -right-2 -top-2 rounded-full bg-rose-600 p-1"
@@ -1279,6 +1477,7 @@ export default function AdminDashboard() {
                   ))}
                 </div>
               )}
+
             </div>
 
             <div className="flex flex-wrap gap-4">
@@ -1303,6 +1502,152 @@ export default function AdminDashboard() {
               <button type="button" className="secondary-button" onClick={() => setProductModalOpen(false)}>Cancel</button>
               <button type="submit" className="primary-button" disabled={productSaving}>
                 {productSaving ? 'Saving…' : editingProduct ? 'Update Product' : 'Save Product'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {recordModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-3 sm:p-6"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setRecordModal(null);
+          }}
+        >
+          <form onSubmit={handleSaveRecord} className="admin-panel my-auto w-full max-w-2xl space-y-5">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-black">
+                  {recordModal.record ? 'Edit' : 'Add'} {recordModal.type === 'categories' ? 'Category' : 'Banner'}
+                </h2>
+                <p className="mt-1 text-sm text-slate-400">Changes are saved to the store backend.</p>
+              </div>
+              <button type="button" className="icon-button" onClick={() => setRecordModal(null)} aria-label="Close form">
+                <X size={18} />
+              </button>
+            </div>
+
+            {recordModal.type === 'categories' ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field
+                  label="Category name"
+                  value={recordModal.form.name}
+                  onChange={(value) => setRecordModal((previous) => ({
+                    ...previous, form: { ...previous.form, name: value },
+                  }))}
+                  required
+                />
+                <Field
+                  label="Subcategories (comma separated)"
+                  value={recordModal.form.subcategories}
+                  onChange={(value) => setRecordModal((previous) => ({
+                    ...previous, form: { ...previous.form, subcategories: value },
+                  }))}
+                />
+                <label className="text-xs font-bold text-slate-400">
+                  Status
+                  <select
+                    value={recordModal.form.status}
+                    onChange={(event) => setRecordModal((previous) => ({
+                      ...previous, form: { ...previous.form, status: event.target.value },
+                    }))}
+                    className="field mt-1"
+                  ><option>Active</option><option>Inactive</option></select>
+                </label>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field
+                  label="Banner title"
+                  value={recordModal.form.title}
+                  onChange={(value) => setRecordModal((previous) => ({
+                    ...previous, form: { ...previous.form, title: value },
+                  }))}
+                  required
+                />
+                <Field
+                  label="Subtitle"
+                  value={recordModal.form.subtitle}
+                  onChange={(value) => setRecordModal((previous) => ({
+                    ...previous, form: { ...previous.form, subtitle: value },
+                  }))}
+                />
+                <Field
+                  label="Button text"
+                  value={recordModal.form.buttonText}
+                  onChange={(value) => setRecordModal((previous) => ({
+                    ...previous, form: { ...previous.form, buttonText: value },
+                  }))}
+                />
+                <Field
+                  label="Button link"
+                  value={recordModal.form.buttonLink}
+                  onChange={(value) => setRecordModal((previous) => ({
+                    ...previous, form: { ...previous.form, buttonLink: value },
+                  }))}
+                  placeholder="/#products or https://…"
+                />
+                <label className="flex items-center gap-2 text-sm font-bold text-slate-300 sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={recordModal.form.isActive}
+                    onChange={(event) => setRecordModal((previous) => ({
+                      ...previous, form: { ...previous.form, isActive: event.target.checked },
+                    }))}
+                    className="h-5 w-5 accent-cyan-400"
+                  />
+                  Show this banner on the storefront
+                </label>
+                <label className="text-xs font-bold text-slate-400 sm:col-span-2">
+                  Description
+                  <textarea
+                    value={recordModal.form.description}
+                    onChange={(event) => setRecordModal((previous) => ({
+                      ...previous, form: { ...previous.form, description: event.target.value },
+                    }))}
+                    className="field mt-1 min-h-24"
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="space-y-3 rounded-xl border border-slate-800 bg-[#050914] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="font-bold">Image</span>
+                <label className="secondary-button cursor-pointer">
+                  <Upload size={16} /> {uploading ? 'Uploading…' : 'Upload image'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploading}
+                    onChange={(event) => {
+                      handleRecordFileUpload(event.target.files);
+                      event.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              <Field
+                label="Image URL"
+                value={recordModal.form.image}
+                onChange={(value) => setRecordModal((previous) => ({
+                  ...previous, form: { ...previous.form, image: value },
+                }))}
+                placeholder="https://…"
+              />
+              <StoreImage
+                src={recordModal.form.image}
+                alt={recordModal.form.title || recordModal.form.name || 'Image preview'}
+                className="h-36 w-full rounded-xl object-cover"
+              />
+            </div>
+
+            <div className="flex justify-end gap-3 border-t border-slate-800 pt-4">
+              <button type="button" className="secondary-button" onClick={() => setRecordModal(null)}>Cancel</button>
+              <button type="submit" className="primary-button" disabled={recordSaving || uploading}>
+                {recordSaving ? 'Saving…' : 'Save Changes'}
               </button>
             </div>
           </form>
@@ -1349,6 +1694,7 @@ function Field({
   placeholder = '',
   required = false,
   min,
+  max,
   step,
 }) {
   return (
@@ -1361,6 +1707,7 @@ function Field({
         placeholder={placeholder}
         required={required}
         min={min}
+        max={max}
         step={step}
         className="field mt-1"
       />
