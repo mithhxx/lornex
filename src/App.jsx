@@ -908,6 +908,7 @@ function App() {
   <LayoutDashboard className="w-5 h-5" />
   <span>Admin</span>
 </button>
+          </div>
         </div>
       ) : (
         <div className="h-screen w-full overflow-hidden flex text-white relative" style={{ backgroundColor: bgColor }}>
@@ -2440,7 +2441,7 @@ function App() {
               </motion.div>
             )}
           </AnimatePresence>
-        </div> }
+        </div>
       )}
     </GoogleOAuthProvider>
   );
