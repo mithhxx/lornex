@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, Package, Layers, ShoppingBag, Users, CreditCard,
   AlertTriangle, Ticket, MonitorPlay, LayoutTemplate, Palette, Truck,
@@ -235,7 +235,10 @@ export default function AdminDashboard() {
   }, [applyThemeToDocument, notify, requestJson]);
 
   useEffect(() => {
-    if (isAuthenticated) loadAllData();
+    if (!isAuthenticated) return undefined;
+
+    const frame = window.requestAnimationFrame(() => loadAllData());
+    return () => window.cancelAnimationFrame(frame);
   }, [isAuthenticated, loadAllData]);
 
   const handleAdminLogin = (event) => {
