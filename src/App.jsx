@@ -898,26 +898,16 @@ function App() {
         <div className="min-h-screen w-full text-white flex flex-col" style={{ backgroundColor: bgColor }}>
           <div className="px-4 py-2.5 bg-[#050914] border-b border-slate-800 flex items-center justify-between shrink-0">
             <button
-              type="button"
-              onClick={() => setShowAdmin(false)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm font-bold text-white cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" /> Back to Store
-            </button>
-            <span className="text-xs font-extrabold uppercase tracking-wider" style={{ color: primaryColor }}>
-              Lornex Admin
-            </span>
-          </div>
-          <div className="flex-1 overflow-auto">
-            <AdminDashboard
-              onBack={() => setShowAdmin(false)}
-              onClose={() => setShowAdmin(false)}
-              user={user}
-              primaryColor={primaryColor}
-              products={products}
-              onRefresh={fetchStoreData}
-            />
-          </div>
+  type="button"
+  onClick={() => setShowAdmin(true)}
+  aria-label="Admin Dashboard"
+  aria-current="page"
+  className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#0b1326] border text-sm font-black cursor-pointer"
+  style={{ color: primaryColor, borderColor: primaryColor }}
+>
+  <LayoutDashboard className="w-5 h-5" />
+  <span>Admin</span>
+</button>
         </div>
       ) : (
         <div className="h-screen w-full overflow-hidden flex text-white relative" style={{ backgroundColor: bgColor }}>
