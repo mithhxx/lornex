@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import axios from 'axios';
 import { useGoogleLogin } from '@react-oauth/google';
 import { motion, AnimatePresence, useMotionValue, useSpring, useMotionTemplate } from 'framer-motion';
+import { API_BASE } from './config';
 import {
   Mail,
   Lock,
@@ -18,8 +19,6 @@ import {
   ShieldCheck,
   KeyRound
 } from 'lucide-react';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://lorn-m6c2.onrender.com';
 
 const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
   const [authMode, setAuthMode] = useState('email'); // 'email' | 'mobile' | 'forgot'
@@ -192,13 +191,16 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
         const res = await axios.post(`${API_BASE}/api/users/send-otp`, {
           mobile: mobileNumber.trim(),
         });
+        if (res.data?.success === false) {
+          throw new Error(res.data.message || 'Could not send OTP.');
+        }
         setOtpSent(true);
         if (res.data?.demoOtp) setDemoOtpHint(res.data.demoOtp);
         setLoading(false);
         return;
       }
 
-      if (otp.trim().length < 4) {
+      if (!/^\d{6}$/.test(otp.trim())) {
         setErrorMsg('Please enter the 6-digit OTP sent to your mobile.');
         setLoading(false);
         return;
@@ -208,12 +210,21 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
         mobile: mobileNumber.trim(),
         otp: otp.trim(),
       });
+      if (verifyRes.data?.success === false) {
+        throw new Error(verifyRes.data.message || 'OTP verification failed.');
+      }
 
-      localStorage.setItem('userInfo', JSON.stringify(verifyRes.data));
-      onLoginSuccess(verifyRes.data);
+      const authenticatedUser = verifyRes.data?.user || verifyRes.data;
+      localStorage.setItem('userInfo', JSON.stringify(authenticatedUser));
+      onLoginSuccess(authenticatedUser);
       resetAndClose();
     } catch (err) {
-      setErrorMsg(err.response?.data?.message || 'OTP verification failed. Ensure backend is live.');
+      setErrorMsg(
+        err.response?.data?.message ||
+          (err.request
+            ? 'Could not reach the OTP service. Check backend availability and CORS.'
+            : err.message || 'OTP request failed.')
+      );
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,7 @@
 import { useState, useEffect, memo } from 'react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
+import { API_BASE } from '../config';
 import {
   X,
   MapPin,
@@ -21,8 +22,6 @@ import {
   Gift,
   FileText
 } from 'lucide-react';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://lorn-m6c2.onrender.com';
 
 const PAYMENT_METHODS = [
   {
@@ -102,15 +101,15 @@ const CheckoutModal = memo(
 
     useEffect(() => {
       if (isOpen) {
-        if (user?.name && !fullName) setFullName(user.name);
-        if (user?.mobile && !phone) setPhone(user.mobile);
+        setFullName((current) => current || user?.name || '');
+        setPhone((current) => current || user?.mobile || '');
         const defAddr = user?.addresses?.find((a) => a.isDefault) || user?.addresses?.[0];
-        if (defAddr && !address) {
-          setFullName(defAddr.fullName || user?.name || '');
-          setPhone(defAddr.phone || user?.mobile || '');
-          setAddress(defAddr.houseStreet || '');
-          setCity(defAddr.city || '');
-          setPincode(defAddr.pincode || '');
+        if (defAddr) {
+          setFullName((current) => current || defAddr.fullName || user?.name || '');
+          setPhone((current) => current || defAddr.phone || user?.mobile || '');
+          setAddress((current) => current || defAddr.houseStreet || '');
+          setCity((current) => current || defAddr.city || '');
+          setPincode((current) => current || defAddr.pincode || '');
         }
         setFormError('');
         setIsProcessing(false);
@@ -154,9 +153,18 @@ const CheckoutModal = memo(
           code: giftCardInput.trim(),
         });
         if (res.data?.valid) {
-          const usable = Math.min(res.data.balance, totalAmount);
+          const balance = Number(res.data.balance);
+          if (!Number.isFinite(balance) || balance <= 0) {
+            setGiftCardDiscount(0);
+            setGiftCardMsg('Gift card has no available balance.');
+            return;
+          }
+          const usable = Math.min(balance, totalAmount);
           setGiftCardDiscount(usable);
           setGiftCardMsg(`Gift card applied! -₹${usable}`);
+        } else {
+          setGiftCardDiscount(0);
+          setGiftCardMsg(res.data?.message || 'Invalid gift card code');
         }
       } catch (err) {
         setGiftCardDiscount(0);
@@ -228,7 +236,7 @@ const CheckoutModal = memo(
           name: item.name,
           image: item.image || item.mainImage,
           price: item.price,
-          quantity: item.qty,
+          quantity: Number(item.qty || item.quantity || 1),
           selectedColour: item.selectedColour,
           selectedSize: item.selectedSize,
           selectedStorage: item.selectedStorage,
@@ -269,7 +277,7 @@ const CheckoutModal = memo(
           fullAddress: fullFormattedAddress,
           paymentLabel: selectedPaymentLabel,
           amountPaid: grandTotal,
-          itemsCount: cart.reduce((sum, i) => sum + i.qty, 0),
+          itemsCount: cart.reduce((sum, item) => sum + Number(item.qty || item.quantity || 1), 0),
         };
 
         setIsProcessing(false);

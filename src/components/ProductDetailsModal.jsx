@@ -1,6 +1,7 @@
 import { useState, useEffect, memo } from 'react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
+import { API_BASE } from '../config';
 import {
   X,
   ShoppingCart,
@@ -17,8 +18,6 @@ import {
   Send,
   AlertTriangle
 } from 'lucide-react';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://lorn-m6c2.onrender.com';
 
 const resolveImageUrl = (imgPath) => {
   if (!imgPath) return '';
@@ -100,9 +99,7 @@ const ProductDetailsModal = memo(
 
     const handleAdd = () => {
       if (!inStock) return;
-      for (let i = 0; i < qty; i++) {
-        onAddToCart(product, variantPayload);
-      }
+      onAddToCart(product, qty, variantPayload);
       setAdded(true);
       setTimeout(() => setAdded(false), 900);
     };
