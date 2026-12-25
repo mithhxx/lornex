@@ -5,6 +5,13 @@ import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
 import { API_BASE } from './config';
 
+const adminEmails = new Set(
+  (import.meta.env.VITE_ADMIN_EMAILS || '')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean)
+);
+
 const AuthModal = lazy(() => import('./AuthModal'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const ProductDetailsModal = lazy(() => import('./components/ProductDetailsModal'));
@@ -411,6 +418,10 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [showAuth, setShowAuth] = useState(false);
   const [user, setUser] = useState(() => readStorage('userInfo', null));
+  const isAdminUser = Boolean(
+    user?.isAdmin ||
+      (typeof user?.email === 'string' && adminEmails.has(user.email.trim().toLowerCase()))
+  );
 
   // Toast & Scroll-to-top
   const [toastMsg, setToastMsg] = useState('');
@@ -419,7 +430,7 @@ function App() {
   // Drawers & Modals
   const adminRoute = useMatch('/admin');
   const navigate = useNavigate();
-  const showAdmin = Boolean(adminRoute && user?.isAdmin);
+  const showAdmin = Boolean(adminRoute && isAdminUser);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
@@ -1020,7 +1031,7 @@ function App() {
                 {sidebarExpanded && <span className="text-sm font-bold truncate">{user ? user.name || 'Profile' : 'Login'}</span>}
               </button>
 
-              {user?.isAdmin && (
+              {isAdminUser && (
                 <button
                   type="button"
                   onClick={() => navigate('/admin')}
@@ -1105,7 +1116,7 @@ function App() {
 
                 {/* Header Right Actions */}
                 <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                  {user?.isAdmin && (
+                  {isAdminUser && (
                     <Link
                       to="/admin"
                       aria-label="Open Admin Dashboard"
@@ -2122,7 +2133,7 @@ function App() {
                         >
                           Save Changes
                         </button>
-                        {user?.isAdmin && (
+                        {isAdminUser && (
                           <button
                             type="button"
                             onClick={() => {
