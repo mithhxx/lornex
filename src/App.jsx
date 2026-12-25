@@ -1,12 +1,14 @@
 import { Link, useMatch, useNavigate } from 'react-router-dom';
 import { GoogleOAuthProvider } from '@react-oauth/google';
-import { useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
-import AuthModal from './AuthModal';
-import AdminDashboard from './components/AdminDashboard';
-import ProductDetailsModal from './components/ProductDetailsModal';
-import CheckoutModal from './components/CheckoutModal';
+import { API_BASE } from './config';
+
+const AuthModal = lazy(() => import('./AuthModal'));
+const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
+const ProductDetailsModal = lazy(() => import('./components/ProductDetailsModal'));
+const CheckoutModal = lazy(() => import('./components/CheckoutModal'));
 import {
   ShoppingCart,
   Search,
@@ -36,7 +38,6 @@ import {
   ArrowUp,
   Sparkles,
   LayoutDashboard,
-  ArrowLeft,
   SlidersHorizontal,
   Package,
   MapPin,
@@ -50,8 +51,6 @@ import {
   CheckCircle2,
   Info,
 } from 'lucide-react';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://lorn-m6c2.onrender.com';
 
 // ಬೆಂಬಲ ಸಂಖ್ಯೆಗಳು (ಫೋನ್ & ವಾಟ್ಸಪ್)
 const SUPPORT_PHONE = '+917306328352';
@@ -209,6 +208,14 @@ const resolveImageUrl = (imgPath) => {
   const cleanPath = imgPath.startsWith('/') ? imgPath : `/${imgPath}`;
   return `${API_BASE}${cleanPath}`;
 };
+
+const getCartItemKey = (item) =>
+  JSON.stringify([
+    item._id,
+    item.selectedColour || '',
+    item.selectedSize || '',
+    item.selectedStorage || '',
+  ]);
 
 const DealCountdown = memo(({ primaryColor }) => {
   const [secondsLeft, setSecondsLeft] = useState(8 * 3600 + 24 * 60 + 51);
@@ -530,7 +537,10 @@ function App() {
   }, []);
 
   useEffect(() => {
-    fetchStoreData();
+    const frame = window.requestAnimationFrame(() => {
+      void fetchStoreData();
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [showAdmin, fetchStoreData]);
 
   // Fetch User Orders when Profile opens
@@ -554,9 +564,13 @@ function App() {
 
   useEffect(() => {
     if (profileOpen && user) {
-      setEditProfileData({ name: user.name || '', mobile: user.mobile || '' });
-      fetchUserOrders();
+      const frame = window.requestAnimationFrame(() => {
+        setEditProfileData({ name: user.name || '', mobile: user.mobile || '' });
+        void fetchUserOrders();
+      });
+      return () => window.cancelAnimationFrame(frame);
     }
+    return undefined;
   }, [profileOpen, user, fetchUserOrders]);
 
   // Auto-rotate banners every 5 seconds
@@ -663,30 +677,32 @@ function App() {
   }, []);
 
   const handleAddToCart = useCallback(
-    (product, qtyToAdd = 1) => {
+    (product, qtyToAdd = 1, variants = {}) => {
       if (!product?._id) return;
+      const itemToAdd = {
+        _id: product._id,
+        name: product.name,
+        brand: product.brand,
+        price: Number(product.price || 0),
+        originalPrice: Number(product.originalPrice || product.price || 0),
+        image: product.image || product.mainImage || '',
+        category: product.category || '',
+        selectedColour: variants.selectedColour || product.selectedColour || '',
+        selectedSize: variants.selectedSize || product.selectedSize || '',
+        selectedStorage: variants.selectedStorage || product.selectedStorage || '',
+      };
+      const quantityToAdd = Math.max(1, Number(qtyToAdd) || 1);
       setCart((prev) => {
-        const exists = prev.find((i) => i._id === product._id);
+        const key = getCartItemKey(itemToAdd);
+        const exists = prev.find((item) => getCartItemKey(item) === key);
         if (exists) {
           return prev.map((i) =>
-            i._id === product._id
-              ? { ...i, qty: Number(i.qty || i.quantity || 1) + Number(qtyToAdd || 1) }
+            getCartItemKey(i) === key
+              ? { ...i, qty: Number(i.qty || i.quantity || 1) + quantityToAdd }
               : i
           );
         }
-        return [
-          ...prev,
-          {
-            _id: product._id,
-            name: product.name,
-            brand: product.brand,
-            price: Number(product.price || 0),
-            originalPrice: Number(product.originalPrice || product.price || 0),
-            image: product.image || product.mainImage || '',
-            category: product.category || '',
-            qty: Number(qtyToAdd || 1),
-          },
-        ];
+        return [...prev, { ...itemToAdd, qty: quantityToAdd }];
       });
       setAddedId(product._id);
       clearTimeout(addedTimerRef.current);
@@ -698,15 +714,17 @@ function App() {
 
   const updateCartQty = useCallback((id, newQty) => {
     if (newQty <= 0) {
-      setCart((prev) => prev.filter((i) => i._id !== id));
+      setCart((prev) => prev.filter((item) => getCartItemKey(item) !== id));
       return;
     }
-    setCart((prev) => prev.map((i) => (i._id === id ? { ...i, qty: newQty } : i)));
+    setCart((prev) =>
+      prev.map((item) => (getCartItemKey(item) === id ? { ...item, qty: newQty } : item))
+    );
   }, []);
 
   const removeFromCart = useCallback(
     (id) => {
-      setCart((prev) => prev.filter((i) => i._id !== id));
+      setCart((prev) => prev.filter((item) => getCartItemKey(item) !== id));
       triggerToast('Removed from cart');
     },
     [triggerToast]
@@ -714,8 +732,11 @@ function App() {
 
   const handleSaveForLater = useCallback(
     (item) => {
-      setCart((prev) => prev.filter((i) => i._id !== item._id));
-      setSavedForLater((prev) => (prev.some((s) => s._id === item._id) ? prev : [item, ...prev]));
+      const key = getCartItemKey(item);
+      setCart((prev) => prev.filter((savedItem) => getCartItemKey(savedItem) !== key));
+      setSavedForLater((prev) =>
+        prev.some((savedItem) => getCartItemKey(savedItem) === key) ? prev : [item, ...prev]
+      );
       triggerToast('Saved for later');
     },
     [triggerToast]
@@ -723,8 +744,9 @@ function App() {
 
   const handleMoveToCart = useCallback(
     (item) => {
-      setSavedForLater((prev) => prev.filter((s) => s._id !== item._id));
-      handleAddToCart(item, 1);
+      const key = getCartItemKey(item);
+      setSavedForLater((prev) => prev.filter((savedItem) => getCartItemKey(savedItem) !== key));
+      handleAddToCart(item, Number(item.qty || item.quantity || 1), item);
     },
     [handleAddToCart]
   );
@@ -904,7 +926,9 @@ function App() {
               Back to store
             </Link>
           </div>
-          <AdminDashboard />
+          <Suspense fallback={<div className="p-6 text-sm text-slate-400">Loading dashboard...</div>}>
+            <AdminDashboard />
+          </Suspense>
         </div>
       ) : (
         <div className="h-screen w-full overflow-hidden flex text-white relative" style={{ backgroundColor: bgColor }}>
@@ -1082,13 +1106,14 @@ function App() {
                 {/* Header Right Actions */}
                 <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                   {user?.isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => navigate('/admin')}
-                      className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold cursor-pointer"
+                    <Link
+                      to="/admin"
+                      aria-label="Open Admin Dashboard"
+                      className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold"
                     >
-                      <LayoutDashboard className="w-4 h-4" /> Admin
-                    </button>
+                      <LayoutDashboard className="w-4 h-4" />
+                      <span className="hidden sm:inline">Admin</span>
+                    </Link>
                   )}
 
                   <button
@@ -1706,7 +1731,7 @@ function App() {
                         const qty = Number(item.qty || item.quantity || 1);
                         return (
                           <div
-                            key={item._id}
+                            key={getCartItemKey(item)}
                             className="rounded-2xl bg-[#080d1a] border border-slate-800 p-3 flex gap-3"
                           >
                             <img
@@ -1720,7 +1745,7 @@ function App() {
                                 <button
                                   type="button"
                                   aria-label="Remove item"
-                                  onClick={() => removeFromCart(item._id)}
+                                  onClick={() => removeFromCart(getCartItemKey(item))}
                                   className="text-slate-500 hover:text-red-400 cursor-pointer"
                                 >
                                   <Trash2 className="w-4 h-4" />
@@ -1735,7 +1760,7 @@ function App() {
                                 <div className="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-0.5">
                                   <button
                                     type="button"
-                                    onClick={() => updateCartQty(item._id, qty - 1)}
+                                    onClick={() => updateCartQty(getCartItemKey(item), qty - 1)}
                                     className="p-1 hover:text-cyan-400 cursor-pointer"
                                   >
                                     <Minus className="w-3.5 h-3.5" />
@@ -1743,7 +1768,7 @@ function App() {
                                   <span className="text-xs font-black min-w-[16px] text-center">{qty}</span>
                                   <button
                                     type="button"
-                                    onClick={() => updateCartQty(item._id, qty + 1)}
+                                    onClick={() => updateCartQty(getCartItemKey(item), qty + 1)}
                                     className="p-1 hover:text-cyan-400 cursor-pointer"
                                   >
                                     <Plus className="w-3.5 h-3.5" />
@@ -2362,51 +2387,63 @@ function App() {
 
           {/* Product Details Modal */}
           {selectedProduct && (
-            <ProductDetailsModal
-              product={selectedProduct}
-              onClose={() => setSelectedProduct(null)}
-              onAddToCart={handleAddToCart}
-              isWished={wishlist.includes(selectedProduct._id)}
-              onToggleWishlist={handleToggleWishlist}
-              primaryColor={primaryColor}
-            />
+            <Suspense fallback={null}>
+              <ProductDetailsModal
+                product={selectedProduct}
+                isOpen={Boolean(selectedProduct)}
+                onClose={() => setSelectedProduct(null)}
+                onAddToCart={handleAddToCart}
+                onBuyNow={(product, quantity, variants) => {
+                  handleAddToCart(product, quantity, variants);
+                  setSelectedProduct(null);
+                  setCheckoutOpen(true);
+                }}
+                isWished={wishlist.includes(selectedProduct._id)}
+                onToggleWishlist={handleToggleWishlist}
+                user={user}
+              />
+            </Suspense>
           )}
 
           {/* Checkout Modal */}
           {checkoutOpen && (
-            <CheckoutModal
-              isOpen={checkoutOpen}
-              onClose={() => setCheckoutOpen(false)}
-              cart={cart}
-              subtotal={cartSubtotal}
-              shippingFee={shippingFee}
-              totalAmount={cartTotal}
-              discountAmount={discountAmount}
-              appliedCoupon={appliedCoupon}
-              user={user}
-              onOrderSuccess={() => {
-                setCart([]);
-                setAppliedCoupon(null);
-                setCouponInput('');
-                setCheckoutOpen(false);
-                triggerToast('Order placed successfully!');
-              }}
-              primaryColor={primaryColor}
-            />
+            <Suspense fallback={null}>
+              <CheckoutModal
+                isOpen={checkoutOpen}
+                onClose={() => setCheckoutOpen(false)}
+                cart={cart}
+                subTotal={cartSubtotal}
+                totalAmount={Math.max(0, cartSubtotal - discountAmount)}
+                discountAmount={discountAmount}
+                appliedCoupon={appliedCoupon}
+                user={user}
+                storeConfig={storeConfig}
+                onOrderComplete={() => {
+                  setCart([]);
+                  setAppliedCoupon(null);
+                  setCouponInput('');
+                  setCheckoutOpen(false);
+                  triggerToast('Order placed successfully!');
+                }}
+                primaryColor={primaryColor}
+              />
+            </Suspense>
           )}
 
           {/* Auth Modal */}
           {showAuth && (
-            <AuthModal
-              isOpen={showAuth}
-              onClose={() => setShowAuth(false)}
-              onAuthSuccess={(userData) => {
-                setUser(userData);
-                localStorage.setItem('userInfo', JSON.stringify(userData));
-                setShowAuth(false);
-                triggerToast(`Welcome, ${userData?.name || 'User'}!`);
-              }}
-            />
+            <Suspense fallback={null}>
+              <AuthModal
+                isOpen={showAuth}
+                onClose={() => setShowAuth(false)}
+                onLoginSuccess={(userData) => {
+                  setUser(userData);
+                  localStorage.setItem('userInfo', JSON.stringify(userData));
+                  setShowAuth(false);
+                  triggerToast(`Welcome, ${userData?.name || 'User'}!`);
+                }}
+              />
+            </Suspense>
           )}
 
           {/* Scroll to Top */}

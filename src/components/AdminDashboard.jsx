@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { API_BASE } from '../config';
 import {
   LayoutDashboard, Package, Layers, ShoppingBag, Users, CreditCard,
   AlertTriangle, Ticket, MonitorPlay, LayoutTemplate, Palette, Truck,
@@ -6,10 +7,6 @@ import {
   Edit3, Trash2, Upload, Download, ArrowUp, ArrowDown, GripVertical,
   LogOut, RefreshCw, Menu, X, Sparkles, Gift, HelpCircle
 } from 'lucide-react';
-
-const API_BASE = (
-  import.meta.env.VITE_API_BASE || 'https://lorn-m6c2.onrender.com'
-).replace(/\/$/, '');
 
 const SIDEBAR_MODULES = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
