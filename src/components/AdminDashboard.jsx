@@ -10,6 +10,22 @@ import {
   LogOut, RefreshCw, Menu, X, Sparkles, Gift, HelpCircle
 } from 'lucide-react';
 
+const FALLBACK_API_BASE = 'https://lornex-1.onrender.com';
+const RESOLVED_API_BASE = String(
+  API_BASE || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || FALLBACK_API_BASE
+)
+  .trim()
+  .replace(/\/+$/, '')
+  .replace(/\/api$/i, '');
+
+const LOCAL_CONFIG_KEY = 'lornex_store_config';
+
+const DEFAULT_FEATURE_FLAGS = {
+  showPromoCards: false,      // 10% OFF, Free Express, 20% OFF — default OFF
+  showFlashDrop: false,       // Flash Tech Drop countdown timer — default OFF
+  enableSoundEffects: true,   // UI Sound Effects — default ON
+};
+
 const SIDEBAR_MODULES = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'products', label: 'Products & Images', icon: Package },
@@ -83,6 +99,7 @@ function normalizeList(data, key) {
   if (Array.isArray(data)) return data.filter((item) => item && typeof item === 'object');
   if (!data || typeof data !== 'object') return [];
   if (Array.isArray(data[key])) return normalizeList(data[key], key);
+  if (Array.isArray(data.items)) return normalizeList(data.items, key);
   if (Array.isArray(data.data)) return normalizeList(data.data, key);
   if (Array.isArray(data.results)) return normalizeList(data.results, key);
   return [];
@@ -99,6 +116,44 @@ function displayValue(value) {
   if (Array.isArray(value)) return value.join(', ') || '—';
   if (typeof value === 'object') return value.name || value.email || value._id || '—';
   return String(value);
+}
+
+function readLocalConfig() {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_CONFIG_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalConfig(nextConfig) {
+  try {
+    window.localStorage.setItem(LOCAL_CONFIG_KEY, JSON.stringify(nextConfig));
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
+function buildConfig(fetchedConfig = {}) {
+  const localConfig = readLocalConfig();
+  const merged = {
+    ...DEFAULT_CONFIG,
+    ...DEFAULT_FEATURE_FLAGS,
+    ...localConfig,
+    ...(fetchedConfig && typeof fetchedConfig === 'object' && !Array.isArray(fetchedConfig) ? fetchedConfig : {}),
+  };
+  return {
+    ...merged,
+    showPromoCards: Boolean(merged.showPromoCards),
+    showFlashDrop: Boolean(merged.showFlashDrop),
+    enableSoundEffects: merged.enableSoundEffects !== false,
+    homepageSections: fetchedConfig?.homepageSections ?? localConfig.homepageSections ?? DEFAULT_CONFIG.homepageSections ?? [],
+    shipping: { ...DEFAULT_CONFIG.shipping, ...(localConfig.shipping || {}), ...(fetchedConfig?.shipping || {}) },
+    theme: { ...DEFAULT_THEME, ...(localConfig.theme || {}), ...(fetchedConfig?.theme || {}) },
+  };
 }
 
 function readAdminSession() {
@@ -130,6 +185,7 @@ export default function AdminDashboard() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [toast, setToast] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [sectionErrors, setSectionErrors] = useState({});
   const toastTimeoutRef = useRef(null);
 
   const [products, setProducts] = useState([]);
@@ -141,7 +197,11 @@ export default function AdminDashboard() {
   const [supportTickets, setSupportTickets] = useState([]);
   const [banners, setBanners] = useState([]);
   const [reviews, setReviews] = useState([]);
-  const [config, setConfig] = useState(DEFAULT_CONFIG);
+
+  const initialConfig = useMemo(() => buildConfig(), []);
+  const [config, setConfig] = useState(initialConfig);
+  const [configDraft, setConfigDraft] = useState(initialConfig);
+  const [configSaving, setConfigSaving] = useState(false);
 
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
@@ -152,8 +212,6 @@ export default function AdminDashboard() {
   const [uploading, setUploading] = useState(false);
 
   const [orderStatusFilter, setOrderStatusFilter] = useState('ALL');
-  const [configDraft, setConfigDraft] = useState(DEFAULT_CONFIG);
-  const [configSaving, setConfigSaving] = useState(false);
 
   const notify = useCallback((msg, type = 'success') => {
     setToast({ msg, type });
@@ -164,6 +222,7 @@ export default function AdminDashboard() {
   useEffect(() => () => window.clearTimeout(toastTimeoutRef.current), []);
 
   const requestJson = useCallback(async (path, options) => {
+    const normalizedPath = path.startsWith('/') ? path : `/${path}`;
     const headers = new Headers(options?.headers || {});
     try {
       const user = JSON.parse(window.localStorage.getItem('userInfo') || 'null');
@@ -172,13 +231,13 @@ export default function AdminDashboard() {
         headers.set('Authorization', `Bearer ${token}`);
       }
     } catch {
-      // A malformed optional profile must not prevent public admin data reads.
+      // Malformed optional user profile must not block requests.
     }
 
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 15000);
     try {
-      const response = await fetch(`${API_BASE}${path}`, {
+      const response = await fetch(`${RESOLVED_API_BASE}${normalizedPath}`, {
         ...options,
         headers,
         signal: options?.signal || controller.signal,
@@ -228,18 +287,20 @@ export default function AdminDashboard() {
       );
 
       const dataByKey = {};
-      const failures = [];
-
+      const nextErrors = {};
       const successfulKeys = new Set();
+
       results.forEach((result, index) => {
         const key = keys[index];
         if (result.status === 'fulfilled') {
           dataByKey[key] = result.value;
           successfulKeys.add(key);
         } else {
-          failures.push(key);
+          nextErrors[key] = result.reason?.message || 'Could not load data.';
         }
       });
+
+      setSectionErrors(nextErrors);
 
       if (successfulKeys.has('products')) setProducts(normalizeList(dataByKey.products, 'products'));
       if (successfulKeys.has('categories')) setCategories(normalizeList(dataByKey.categories, 'categories'));
@@ -248,30 +309,21 @@ export default function AdminDashboard() {
       if (successfulKeys.has('coupons')) setCoupons(normalizeList(dataByKey.coupons, 'coupons'));
       if (successfulKeys.has('giftcards')) setGiftCards(normalizeList(dataByKey.giftcards, 'giftcards'));
       if (successfulKeys.has('support')) setSupportTickets(normalizeList(dataByKey.support, 'tickets'));
-      if (successfulKeys.has('banners')) {
-        setBanners(normalizeList(dataByKey.banners, 'banners'));
-      }
+      if (successfulKeys.has('banners')) setBanners(normalizeList(dataByKey.banners, 'banners'));
       if (successfulKeys.has('reviews')) setReviews(normalizeList(dataByKey.reviews, 'reviews'));
 
       if (successfulKeys.has('config')) {
         const responseConfig = dataByKey.config?.config || dataByKey.config;
-        const fetchedConfig = responseConfig && typeof responseConfig === 'object' && !Array.isArray(responseConfig)
-          ? responseConfig
-          : {};
-        const nextConfig = {
-          ...DEFAULT_CONFIG,
-          ...fetchedConfig,
-          homepageSections: fetchedConfig.homepageSections ?? DEFAULT_CONFIG.homepageSections,
-          shipping: { ...DEFAULT_CONFIG.shipping, ...(fetchedConfig.shipping || {}) },
-          theme: { ...DEFAULT_THEME, ...(fetchedConfig.theme || {}) },
-        };
+        const nextConfig = buildConfig(responseConfig);
         setConfig(nextConfig);
         setConfigDraft(nextConfig);
+        writeLocalConfig(nextConfig);
         applyStoreTheme(nextConfig.theme);
       }
 
-      if (failures.length) {
-        notify(`Some data could not be loaded: ${failures.join(', ')}`, 'error');
+      const failedKeys = Object.keys(nextErrors);
+      if (failedKeys.length) {
+        notify(`Could not load: ${failedKeys.join(', ')}`, 'error');
       }
     } catch {
       notify('Could not sync with the backend.', 'error');
@@ -282,9 +334,8 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;
-
-    const frame = window.requestAnimationFrame(() => loadAllData());
-    return () => window.cancelAnimationFrame(frame);
+    loadAllData();
+    return undefined;
   }, [isAuthenticated, loadAllData]);
 
   const handleAdminLogin = (event) => {
@@ -362,7 +413,6 @@ export default function AdminDashboard() {
         body: formData,
       });
       const urls = Array.isArray(data?.urls) ? data.urls : [];
-
       if (!urls.length) throw new Error('The server did not return uploaded image URLs.');
       return urls;
     } finally {
@@ -387,9 +437,9 @@ export default function AdminDashboard() {
     try {
       const [image] = await uploadImages(fileList);
       if (!image) return;
-      setRecordModal((previous) => previous
-        ? { ...previous, form: { ...previous.form, image } }
-        : previous);
+      setRecordModal((previous) => (
+        previous ? { ...previous, form: { ...previous.form, image } } : previous
+      ));
       notify('Image uploaded.');
     } catch (error) {
       notify(error.message || 'File upload failed.', 'error');
@@ -493,8 +543,7 @@ export default function AdminDashboard() {
   };
 
   const handleSaveConfig = async (updatedFields, message = 'Settings saved.') => {
-    const nextConfig = {
-      ...DEFAULT_CONFIG,
+    const nextConfig = buildConfig({
       ...(config || {}),
       ...updatedFields,
       ...(updatedFields.theme
@@ -503,7 +552,14 @@ export default function AdminDashboard() {
       ...(updatedFields.shipping
         ? { shipping: { ...(config?.shipping || DEFAULT_CONFIG.shipping), ...updatedFields.shipping } }
         : {}),
-    };
+    });
+
+    // Optimistically save locally so toggles persist even if backend lacks the field.
+    setConfig(nextConfig);
+    setConfigDraft(nextConfig);
+    writeLocalConfig(nextConfig);
+    if (updatedFields.theme) applyStoreTheme(nextConfig.theme);
+
     try {
       setConfigSaving(true);
       const options = {
@@ -517,12 +573,12 @@ export default function AdminDashboard() {
         if (error.status !== 404 && error.status !== 405) throw error;
         await requestJson(READ_FALLBACKS.config[0], options);
       }
-      setConfig(nextConfig);
-      setConfigDraft(nextConfig);
-      if (updatedFields.theme) applyStoreTheme(nextConfig.theme);
       notify(message);
     } catch (error) {
-      notify(error.message || 'Could not save settings.', 'error');
+      notify(
+        error.message ? `Saved locally (server: ${error.message})` : 'Saved locally; backend sync failed.',
+        'error'
+      );
     } finally {
       setConfigSaving(false);
     }
@@ -663,7 +719,7 @@ export default function AdminDashboard() {
         order.invoiceNumber,
         order.customerName || order.name,
         order.phone,
-        order.totalAmount,
+        order.totalAmount ?? order.amount,
         order.paymentMethod || 'COD',
         order.status,
         order.createdAt ? new Date(order.createdAt).toLocaleDateString() : '',
@@ -677,13 +733,50 @@ export default function AdminDashboard() {
     URL.revokeObjectURL(link.href);
   };
 
-  const tableFor = (title, rows, columns, actions = null) => {
+  const renderFeatureToggles = () => (
+    <div className="space-y-3">
+      <ToggleRow
+        title="Promo Offer Cards"
+        description="Show 10% OFF, Free Express & 20% OFF cards on homepage (Default: OFF)"
+        checked={Boolean(configDraft.showPromoCards)}
+        onChange={(checked) => {
+          setConfigDraft((prev) => ({ ...prev, showPromoCards: checked }));
+          handleSaveConfig({ showPromoCards: checked }, `Promo Offer Cards turned ${checked ? 'ON' : 'OFF'}.`);
+        }}
+      />
+      <ToggleRow
+        title="Flash Tech Drop Timer"
+        description="Show the countdown timer banner on homepage (Default: OFF)"
+        checked={Boolean(configDraft.showFlashDrop)}
+        onChange={(checked) => {
+          setConfigDraft((prev) => ({ ...prev, showFlashDrop: checked }));
+          handleSaveConfig({ showFlashDrop: checked }, `Flash Tech Drop timer turned ${checked ? 'ON' : 'OFF'}.`);
+        }}
+      />
+      <ToggleRow
+        title="UI Sound Effects"
+        description="Enable Web Audio button & interaction sounds across the storefront (Default: ON)"
+        checked={configDraft.enableSoundEffects !== false}
+        onChange={(checked) => {
+          setConfigDraft((prev) => ({ ...prev, enableSoundEffects: checked }));
+          handleSaveConfig({ enableSoundEffects: checked }, `UI Sound Effects turned ${checked ? 'ON' : 'OFF'}.`);
+        }}
+      />
+    </div>
+  );
+
+  const tableFor = (title, rows, columns, actions = null, errorKey = null) => {
     const filteredRows = searchRows(rows);
+    const errorMessage = errorKey ? sectionErrors[errorKey] : null;
 
     return (
       <Panel title={title} right={actions}>
         {!filteredRows.length ? (
-          <EmptyState loading={loading} />
+          <EmptyState
+            loading={loading}
+            error={errorMessage}
+            message={globalSearch.trim() ? 'No matching records found.' : 'No items yet.'}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-sm">
@@ -722,7 +815,12 @@ export default function AdminDashboard() {
       case 'dashboard':
         return (
           <div className="space-y-6">
-            <h1 className="text-2xl font-black">Store Overview</h1>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="text-2xl font-black">Store Overview</h1>
+              <span className="rounded-lg border border-slate-800 bg-[#080d1a] px-3 py-1 text-xs font-semibold text-slate-400">
+                API: {RESOLVED_API_BASE}
+              </span>
+            </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {[
                 ['Total Revenue', money(metrics.totalRevenue), 'text-emerald-300'],
@@ -740,10 +838,10 @@ export default function AdminDashboard() {
             </div>
             {tableFor('Recent Orders', [...orders].slice(0, 8), [
               { key: '_id', label: 'Order ID', render: (row) => row.invoiceNumber || row._id || row.id },
-              { key: 'customerName', label: 'Customer' },
-              { key: 'totalAmount', label: 'Amount', render: (row) => money(row.totalAmount) },
+              { key: 'customerName', label: 'Customer', render: (row) => row.customerName || row.name },
+              { key: 'totalAmount', label: 'Amount', render: (row) => money(row.totalAmount ?? row.amount) },
               { key: 'status', label: 'Status' },
-            ])}
+            ], null, 'orders')}
           </div>
         );
 
@@ -768,7 +866,7 @@ export default function AdminDashboard() {
               </div>
             ),
           },
-        ]);
+        ], null, 'products');
 
       case 'categories':
         return tableFor('Categories', categories, [
@@ -796,7 +894,7 @@ export default function AdminDashboard() {
               </div>
             ),
           },
-        ], <button type="button" onClick={() => openRecordModal('categories')} className="primary-button"><Plus size={16} /> Add Category</button>);
+        ], <button type="button" onClick={() => openRecordModal('categories')} className="primary-button"><Plus size={16} /> Add Category</button>, 'categories');
 
       case 'orders':
         return (
@@ -812,7 +910,7 @@ export default function AdminDashboard() {
                   {['ALL', 'Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Returned']
                     .map((status) => <option key={status} value={status}>{status}</option>)}
                 </select>
-                <button onClick={exportOrdersCSV} className="secondary-button">
+                <button type="button" onClick={exportOrdersCSV} className="secondary-button">
                   <Download size={16} /> Export CSV
                 </button>
               </div>
@@ -820,7 +918,7 @@ export default function AdminDashboard() {
             {tableFor('Orders', visibleOrders, [
               { key: '_id', label: 'Order / Invoice', render: (row) => row.invoiceNumber || row._id || row.id },
               { key: 'customerName', label: 'Customer', render: (row) => row.customerName || row.name },
-              { key: 'totalAmount', label: 'Amount', render: (row) => money(row.totalAmount) },
+              { key: 'totalAmount', label: 'Amount', render: (row) => money(row.totalAmount ?? row.amount) },
               { key: 'paymentMethod', label: 'Payment' },
               {
                 key: 'status',
@@ -836,7 +934,7 @@ export default function AdminDashboard() {
                   </select>
                 ),
               },
-            ])}
+            ], null, 'orders')}
           </div>
         );
 
@@ -846,17 +944,17 @@ export default function AdminDashboard() {
           { key: 'email', label: 'Email' },
           { key: 'phone', label: 'Phone' },
           { key: 'createdAt', label: 'Joined', render: (row) => row.createdAt ? new Date(row.createdAt).toLocaleDateString() : '—' },
-        ]);
+        ], null, 'customers');
 
       case 'payments':
         return tableFor('Payments & Refunds', orders, [
           { key: 'invoiceNumber', label: 'Invoice', render: (row) => row.invoiceNumber || row._id || row.id },
-          { key: 'customerName', label: 'Customer' },
+          { key: 'customerName', label: 'Customer', render: (row) => row.customerName || row.name },
           { key: 'paymentMethod', label: 'Payment method' },
-          { key: 'totalAmount', label: 'Amount', render: (row) => money(row.totalAmount) },
+          { key: 'totalAmount', label: 'Amount', render: (row) => money(row.totalAmount ?? row.amount) },
           { key: 'paymentStatus', label: 'Payment status', render: (row) => row.paymentStatus || row.status },
           { key: 'refundStatus', label: 'Refund status' },
-        ]);
+        ], null, 'orders');
 
       case 'inventory':
         return tableFor('Inventory & Stock', products, [
@@ -865,7 +963,7 @@ export default function AdminDashboard() {
           { key: 'stock', label: 'Stock', render: (row) => row.stock ?? row.countInStock ?? 0 },
           { key: 'status', label: 'Status' },
           { key: 'category', label: 'Category' },
-        ]);
+        ], null, 'products');
 
       case 'coupons':
         return tableFor('Coupons & Offers', coupons, [
@@ -875,7 +973,7 @@ export default function AdminDashboard() {
           { key: 'minOrderAmount', label: 'Minimum order', render: (row) => money(row.minOrderAmount) },
           { key: 'status', label: 'Status' },
           { key: 'expiryDate', label: 'Expires' },
-        ]);
+        ], null, 'coupons');
 
       case 'giftcards':
         return tableFor('Gift Cards', giftCards, [
@@ -884,7 +982,7 @@ export default function AdminDashboard() {
           { key: 'recipientEmail', label: 'Recipient' },
           { key: 'expiryDate', label: 'Expires' },
           { key: 'status', label: 'Status' },
-        ]);
+        ], null, 'giftcards');
 
       case 'support':
         return tableFor('Support Tickets', supportTickets, [
@@ -892,7 +990,7 @@ export default function AdminDashboard() {
           { key: 'customerName', label: 'Customer', render: (row) => row.customerName || row.name || row.email },
           { key: 'status', label: 'Status' },
           { key: 'createdAt', label: 'Created', render: (row) => row.createdAt ? new Date(row.createdAt).toLocaleDateString() : '—' },
-        ]);
+        ], null, 'support');
 
       case 'banners':
         return tableFor('Banner Manager', banners, [
@@ -922,7 +1020,7 @@ export default function AdminDashboard() {
               </div>
             ),
           },
-        ], <button type="button" onClick={() => openRecordModal('banners')} className="primary-button"><Plus size={16} /> Add Banner</button>);
+        ], <button type="button" onClick={() => openRecordModal('banners')} className="primary-button"><Plus size={16} /> Add Banner</button>, 'banners');
 
       case 'reviews':
         return tableFor('Reviews & Ratings', reviews, [
@@ -931,75 +1029,82 @@ export default function AdminDashboard() {
           { key: 'rating', label: 'Rating' },
           { key: 'comment', label: 'Review', render: (row) => row.comment || row.review },
           { key: 'status', label: 'Status' },
-        ]);
+        ], null, 'reviews');
 
       case 'homepage': {
         const sections = configDraft?.homepageSections || [];
         return (
-          <Panel title="Homepage Layout & Section Order">
-            {configDraft ? (
-              <div className="space-y-3">
-                <label className="flex items-center justify-between gap-4 rounded-xl border border-slate-800 bg-[#050914] p-4">
-                  <span className="font-bold">Show coupon section</span>
-                  <input
-                    type="checkbox"
-                    checked={configDraft.showCoupons !== false}
-                    onChange={(event) => setConfigDraft({
-                      ...configDraft,
-                      showCoupons: event.target.checked,
-                    })}
-                    className="h-5 w-5 accent-cyan-400"
-                  />
-                </label>
-                {sections.map((section, index) => (
-                  <div key={section.id || index} className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#050914] p-4">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <GripVertical size={17} className="shrink-0 text-slate-500" />
-                      <span className="truncate font-bold">{section.name || section.id}</span>
+          <Panel title="Homepage Layout & Storefront Toggles">
+            <div className="space-y-4">
+              {renderFeatureToggles()}
+              <ToggleRow
+                title="Show Coupon Section"
+                description="Display available coupon codes on the storefront"
+                checked={configDraft.showCoupons !== false}
+                onChange={(checked) => setConfigDraft({ ...configDraft, showCoupons: checked })}
+              />
+
+              {sections.length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <p className="text-xs font-bold uppercase text-slate-400">Section Order</p>
+                  {sections.map((section, index) => (
+                    <div key={section.id || index} className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#050914] p-4">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <GripVertical size={17} className="shrink-0 text-slate-500" />
+                        <span className="truncate font-bold">{section.name || section.id}</span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          className="icon-button"
+                          disabled={index === 0}
+                          onClick={() => {
+                            const next = [...sections];
+                            [next[index - 1], next[index]] = [next[index], next[index - 1]];
+                            setConfigDraft({ ...configDraft, homepageSections: next });
+                          }}
+                          title="Move up"
+                        ><ArrowUp size={16} /></button>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          disabled={index === sections.length - 1}
+                          onClick={() => {
+                            const next = [...sections];
+                            [next[index + 1], next[index]] = [next[index], next[index + 1]];
+                            setConfigDraft({ ...configDraft, homepageSections: next });
+                          }}
+                          title="Move down"
+                        ><ArrowDown size={16} /></button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => setConfigDraft({
+                            ...configDraft,
+                            homepageSections: sections.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, enabled: !item.enabled } : item
+                            ),
+                          })}
+                        >{section.enabled ? 'Enabled' : 'Disabled'}</button>
+                      </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        className="icon-button"
-                        disabled={index === 0}
-                        onClick={() => {
-                          const next = [...sections];
-                          [next[index - 1], next[index]] = [next[index], next[index - 1]];
-                          setConfigDraft({ ...configDraft, homepageSections: next });
-                        }}
-                        title="Move up"
-                      ><ArrowUp size={16} /></button>
-                      <button
-                        className="icon-button"
-                        disabled={index === sections.length - 1}
-                        onClick={() => {
-                          const next = [...sections];
-                          [next[index + 1], next[index]] = [next[index], next[index + 1]];
-                          setConfigDraft({ ...configDraft, homepageSections: next });
-                        }}
-                        title="Move down"
-                      ><ArrowDown size={16} /></button>
-                      <button
-                        className="secondary-button"
-                        onClick={() => setConfigDraft({
-                          ...configDraft,
-                          homepageSections: sections.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, enabled: !item.enabled } : item
-                          ),
-                        })}
-                      >{section.enabled ? 'Enabled' : 'Disabled'}</button>
-                    </div>
-                  </div>
-                ))}
-                <button
-                  className="primary-button"
-                  disabled={configSaving}
-                  onClick={() => handleSaveConfig({
-                    showCoupons: configDraft.showCoupons,
-                    homepageSections: configDraft.homepageSections,
-                  }, 'Homepage settings saved.')}
-                >{configSaving ? 'Saving…' : 'Save Homepage Settings'}</button>
-              </div>
-            ) : <EmptyState loading={loading} message="Homepage configuration is not available." />}
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="primary-button"
+                disabled={configSaving}
+                onClick={() => handleSaveConfig({
+                  showCoupons: configDraft.showCoupons,
+                  showPromoCards: Boolean(configDraft.showPromoCards),
+                  showFlashDrop: Boolean(configDraft.showFlashDrop),
+                  enableSoundEffects: configDraft.enableSoundEffects !== false,
+                  homepageSections: configDraft.homepageSections,
+                }, 'Homepage settings saved.')}
+              >{configSaving ? 'Saving…' : 'Save Homepage Settings'}</button>
+            </div>
           </Panel>
         );
       }
@@ -1009,41 +1114,40 @@ export default function AdminDashboard() {
         const shipping = configDraft?.shipping || {};
         return (
           <Panel title={activeTab === 'tax' ? 'GST & Tax Settings' : 'Shipping & Pincode Settings'}>
-            {configDraft ? (
-              <div className="grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Standard delivery charge (₹)" type="number" min="0" value={shipping.standardCharge ?? ''} onChange={(value) => setConfigDraft({
-                  ...configDraft, shipping: { ...shipping, standardCharge: Number(value) },
-                })} />
-                <Field label="Free shipping minimum (₹)" type="number" min="0" value={shipping.freeShippingThreshold ?? ''} onChange={(value) => setConfigDraft({
-                  ...configDraft, shipping: { ...shipping, freeShippingThreshold: Number(value) },
-                })} />
-                <Field label="COD advance payment (%)" type="number" min="0" max="100" value={shipping.codAdvancePercent ?? 20} onChange={(value) => setConfigDraft({
-                  ...configDraft, shipping: { ...shipping, codAdvancePercent: Number(value) },
-                })} />
-                <Field label="GST / tax rate (%)" type="number" min="0" max="100" value={configDraft.taxRate ?? ''} onChange={(value) => setConfigDraft({
-                  ...configDraft, taxRate: Number(value),
-                })} />
-                <label className="text-xs font-bold text-slate-400 sm:col-span-2">
-                  Serviceable pincodes (comma separated)
-                  <textarea
-                    value={shipping.serviceablePincodes || ''}
-                    onChange={(event) => setConfigDraft({
-                      ...configDraft,
-                      shipping: { ...shipping, serviceablePincodes: event.target.value },
-                    })}
-                    className="field mt-1 min-h-24"
-                  />
-                </label>
-                <button
-                  className="primary-button sm:col-span-2"
-                  disabled={configSaving}
-                  onClick={() => handleSaveConfig({
-                    shipping: configDraft.shipping,
-                    taxRate: configDraft.taxRate,
-                  }, 'Shipping and tax settings saved.')}
-                >{configSaving ? 'Saving…' : 'Save Settings'}</button>
-              </div>
-            ) : <EmptyState loading={loading} message="Configuration is not available." />}
+            <div className="grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Standard delivery charge (₹)" type="number" min="0" value={shipping.standardCharge ?? ''} onChange={(value) => setConfigDraft({
+                ...configDraft, shipping: { ...shipping, standardCharge: Number(value) },
+              })} />
+              <Field label="Free shipping minimum (₹)" type="number" min="0" value={shipping.freeShippingThreshold ?? ''} onChange={(value) => setConfigDraft({
+                ...configDraft, shipping: { ...shipping, freeShippingThreshold: Number(value) },
+              })} />
+              <Field label="COD advance payment (%)" type="number" min="0" max="100" value={shipping.codAdvancePercent ?? 20} onChange={(value) => setConfigDraft({
+                ...configDraft, shipping: { ...shipping, codAdvancePercent: Number(value) },
+              })} />
+              <Field label="GST / tax rate (%)" type="number" min="0" max="100" value={configDraft.taxRate ?? ''} onChange={(value) => setConfigDraft({
+                ...configDraft, taxRate: Number(value),
+              })} />
+              <label className="text-xs font-bold text-slate-400 sm:col-span-2">
+                Serviceable pincodes (comma separated)
+                <textarea
+                  value={shipping.serviceablePincodes || ''}
+                  onChange={(event) => setConfigDraft({
+                    ...configDraft,
+                    shipping: { ...shipping, serviceablePincodes: event.target.value },
+                  })}
+                  className="field mt-1 min-h-24"
+                />
+              </label>
+              <button
+                type="button"
+                className="primary-button sm:col-span-2"
+                disabled={configSaving}
+                onClick={() => handleSaveConfig({
+                  shipping: configDraft.shipping,
+                  taxRate: configDraft.taxRate,
+                }, 'Shipping and tax settings saved.')}
+              >{configSaving ? 'Saving…' : 'Save Settings'}</button>
+            </div>
           </Panel>
         );
       }
@@ -1057,85 +1161,84 @@ export default function AdminDashboard() {
         };
         return (
           <Panel title="Live Theme Editor">
-            {configDraft ? (
-              <div className="max-w-5xl space-y-5">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {THEME_PRESETS.map((preset) => {
-                    const selected = theme.id === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => {
-                          setConfigDraft({ ...configDraft, theme: { ...preset } });
-                          applyStoreTheme(preset, { persist: false });
-                        }}
-                        className="rounded-xl border p-3 text-left transition hover:brightness-110"
-                        style={{
-                          backgroundColor: preset.surfaceColor,
-                          borderColor: selected ? preset.primaryColor : preset.borderColor,
-                          color: preset.textColor,
-                          boxShadow: selected ? `0 0 0 1px ${preset.primaryColor}` : 'none',
-                        }}
-                      >
-                        <span className="flex items-center justify-between gap-2 font-bold">
-                          {preset.name}
-                          <span className="flex gap-1.5" aria-hidden="true">
-                            {[preset.primaryColor, preset.secondaryColor, preset.buttonColor].map((color) => (
-                              <span key={color} className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} />
-                            ))}
-                          </span>
+            <div className="max-w-5xl space-y-5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {THEME_PRESETS.map((preset) => {
+                  const selected = theme.id === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setConfigDraft({ ...configDraft, theme: { ...preset } });
+                        applyStoreTheme(preset, { persist: false });
+                      }}
+                      className="rounded-xl border p-3 text-left transition hover:brightness-110"
+                      style={{
+                        backgroundColor: preset.surfaceColor,
+                        borderColor: selected ? preset.primaryColor : preset.borderColor,
+                        color: preset.textColor,
+                        boxShadow: selected ? `0 0 0 1px ${preset.primaryColor}` : 'none',
+                      }}
+                    >
+                      <span className="flex items-center justify-between gap-2 font-bold">
+                        {preset.name}
+                        <span className="flex gap-1.5" aria-hidden="true">
+                          {[preset.primaryColor, preset.secondaryColor, preset.buttonColor].map((color) => (
+                            <span key={color} className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} />
+                          ))}
                         </span>
-                        <span className="mt-3 block rounded-lg p-2 text-xs font-bold" style={{
-                          backgroundColor: preset.backgroundColor,
-                          color: preset.mutedColor,
-                        }}>
-                          Preview <span className="ml-2 rounded px-2 py-0.5" style={{
-                            backgroundColor: preset.buttonColor,
-                            color: preset.backgroundColor,
-                          }}>Shop now</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div
-                  className="overflow-hidden rounded-2xl border p-5 sm:p-7"
-                  style={{
-                    backgroundColor: theme.backgroundColor,
-                    borderColor: theme.borderColor,
-                    borderRadius: theme.borderRadius,
-                    color: theme.textColor,
-                    fontFamily: theme.fontFamily,
-                  }}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <p className="text-xs font-bold uppercase tracking-widest" style={{ color: theme.primaryColor }}>Lornex storefront preview</p>
-                      <h3 className="mt-2 text-xl font-black sm:text-2xl">Upgrade your everyday tech</h3>
-                      <p className="mt-1 text-sm" style={{ color: theme.mutedColor }}>Your selected palette is applied live across the storefront.</p>
-                    </div>
-                    <button type="button" className="rounded-xl px-4 py-2 font-bold" style={{
-                      backgroundColor: theme.buttonColor,
-                      borderRadius: theme.borderRadius,
-                      color: theme.backgroundColor,
-                    }}>Explore collection</button>
-                  </div>
-                  <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                    {['Smart Watch', 'Audio Gear', 'Pro Gadgets'].map((label) => (
-                      <div key={label} className="rounded-xl border p-3" style={{
-                        backgroundColor: theme.surfaceColor,
-                        borderColor: theme.borderColor,
-                        borderRadius: theme.borderRadius,
+                      </span>
+                      <span className="mt-3 block rounded-lg p-2 text-xs font-bold" style={{
+                        backgroundColor: preset.backgroundColor,
+                        color: preset.mutedColor,
                       }}>
-                        <span className="text-xs font-bold" style={{ color: theme.secondaryColor }}>{label}</span>
-                        <p className="mt-2 text-sm font-black">Designed for what’s next</p>
-                      </div>
-                    ))}
+                        Preview <span className="ml-2 rounded px-2 py-0.5" style={{
+                          backgroundColor: preset.buttonColor,
+                          color: preset.backgroundColor,
+                        }}>Shop now</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div
+                className="overflow-hidden rounded-2xl border p-5 sm:p-7"
+                style={{
+                  backgroundColor: theme.backgroundColor,
+                  borderColor: theme.borderColor,
+                  borderRadius: theme.borderRadius,
+                  color: theme.textColor,
+                  fontFamily: theme.fontFamily,
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-widest" style={{ color: theme.primaryColor }}>Lornex storefront preview</p>
+                    <h3 className="mt-2 text-xl font-black sm:text-2xl">Upgrade your everyday tech</h3>
+                    <p className="mt-1 text-sm" style={{ color: theme.mutedColor }}>Your selected palette is applied live across the storefront.</p>
                   </div>
+                  <button type="button" className="rounded-xl px-4 py-2 font-bold" style={{
+                    backgroundColor: theme.buttonColor,
+                    borderRadius: theme.borderRadius,
+                    color: theme.backgroundColor,
+                  }}>Explore collection</button>
                 </div>
-                <div className="grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {['Smart Watch', 'Audio Gear', 'Pro Gadgets'].map((label) => (
+                    <div key={label} className="rounded-xl border p-3" style={{
+                      backgroundColor: theme.surfaceColor,
+                      borderColor: theme.borderColor,
+                      borderRadius: theme.borderRadius,
+                    }}>
+                      <span className="text-xs font-bold" style={{ color: theme.secondaryColor }}>{label}</span>
+                      <p className="mt-2 text-sm font-black">Designed for what’s next</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
                 {[
                   ['primaryColor', 'Primary color'],
                   ['secondaryColor', 'Secondary color'],
@@ -1177,13 +1280,13 @@ export default function AdminDashboard() {
                   placeholder="Inter, sans-serif"
                 />
                 <button
+                  type="button"
                   className="primary-button sm:col-span-2"
                   disabled={configSaving}
                   onClick={() => handleSaveConfig({ theme: { ...theme } }, 'Theme settings saved.')}
                 >{configSaving ? 'Saving…' : 'Save Theme'}</button>
-                </div>
               </div>
-            ) : <EmptyState loading={loading} message="Theme configuration is not available." />}
+            </div>
           </Panel>
         );
       }
@@ -1200,9 +1303,9 @@ export default function AdminDashboard() {
             {tableFor('Sales Orders', orders, [
               { key: 'createdAt', label: 'Date', render: (row) => row.createdAt ? new Date(row.createdAt).toLocaleDateString() : '—' },
               { key: 'invoiceNumber', label: 'Invoice', render: (row) => row.invoiceNumber || row._id || row.id },
-              { key: 'totalAmount', label: 'Revenue', render: (row) => money(row.totalAmount) },
+              { key: 'totalAmount', label: 'Revenue', render: (row) => money(row.totalAmount ?? row.amount) },
               { key: 'status', label: 'Status' },
-            ], <button onClick={exportOrdersCSV} className="secondary-button"><Download size={16} /> Export CSV</button>)}
+            ], <button type="button" onClick={exportOrdersCSV} className="secondary-button"><Download size={16} /> Export CSV</button>, 'orders')}
           </div>
         );
 
@@ -1227,19 +1330,25 @@ export default function AdminDashboard() {
 
       case 'settings':
         return (
-          <Panel title="Admin & Security">
-            <p className="text-sm text-slate-400">
-              Admin access is managed through this dashboard’s login. Use Logout to end this browser session.
-            </p>
-            <button
-              className="secondary-button mt-4"
-              onClick={() => {
-                const cleared = clearAdminSession();
-                setIsAuthenticated(false);
-                if (!cleared) setAuthError('Could not clear the saved admin session from browser storage.');
-              }}
-            ><LogOut size={16} /> Logout Admin</button>
-          </Panel>
+          <div className="space-y-6">
+            <Panel title="Storefront Feature Settings">
+              {renderFeatureToggles()}
+            </Panel>
+            <Panel title="Admin & Security">
+              <p className="text-sm text-slate-400">
+                Admin access is managed through this dashboard’s login. Use Logout to end this browser session.
+              </p>
+              <button
+                type="button"
+                className="secondary-button mt-4"
+                onClick={() => {
+                  const cleared = clearAdminSession();
+                  setIsAuthenticated(false);
+                  if (!cleared) setAuthError('Could not clear the saved admin session from browser storage.');
+                }}
+              ><LogOut size={16} /> Logout Admin</button>
+            </Panel>
+          </div>
         );
 
       default:
@@ -1282,6 +1391,7 @@ export default function AdminDashboard() {
 
       {mobileMenuOpen && (
         <button
+          type="button"
           aria-label="Close sidebar overlay"
           onClick={() => setMobileMenuOpen(false)}
           className="fixed inset-0 z-30 bg-black/60 lg:hidden"
@@ -1300,7 +1410,7 @@ export default function AdminDashboard() {
                 <span className="text-[11px] font-bold text-cyan-400">ENTERPRISE ADMIN</span>
               </div>
             </div>
-            <button onClick={() => setMobileMenuOpen(false)} className="text-slate-400 lg:hidden" aria-label="Close menu">
+            <button type="button" onClick={() => setMobileMenuOpen(false)} className="text-slate-400 lg:hidden" aria-label="Close menu">
               <X size={22} />
             </button>
           </div>
@@ -1312,6 +1422,7 @@ export default function AdminDashboard() {
               return (
                 <button
                   key={module.id}
+                  type="button"
                   onClick={() => {
                     setActiveTab(module.id);
                     setMobileMenuOpen(false);
@@ -1331,6 +1442,7 @@ export default function AdminDashboard() {
 
           <div className="border-t border-slate-800 p-4">
             <button
+              type="button"
               onClick={() => {
                 const cleared = clearAdminSession();
                 setIsAuthenticated(false);
@@ -1344,7 +1456,7 @@ export default function AdminDashboard() {
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#060b16]/95 px-4 py-3 backdrop-blur sm:px-7">
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              <button onClick={() => setMobileMenuOpen(true)} className="icon-button lg:hidden" aria-label="Open menu">
+              <button type="button" onClick={() => setMobileMenuOpen(true)} className="icon-button lg:hidden" aria-label="Open menu">
                 <Menu size={19} />
               </button>
               <div className="relative min-w-0 max-w-xl flex-1">
@@ -1359,12 +1471,13 @@ export default function AdminDashboard() {
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <button
+                type="button"
                 onClick={loadAllData}
                 title="Refresh data"
                 className="icon-button text-cyan-300"
                 disabled={loading}
               ><RefreshCw size={17} className={loading ? 'animate-spin' : ''} /></button>
-              <button onClick={openAddProductModal} className="primary-button">
+              <button type="button" onClick={openAddProductModal} className="primary-button">
                 <Plus size={17} /> <span className="hidden sm:inline">Add Product</span><span className="sm:hidden">Add</span>
               </button>
             </div>
@@ -1477,7 +1590,6 @@ export default function AdminDashboard() {
                   ))}
                 </div>
               )}
-
             </div>
 
             <div className="flex flex-wrap gap-4">
@@ -1657,6 +1769,27 @@ export default function AdminDashboard() {
   );
 }
 
+function ToggleRow({ title, description, checked, onChange }) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-800 bg-[#050914] p-4">
+      <div className="min-w-0">
+        <span className="block font-bold text-slate-100">{title}</span>
+        {description && <span className="mt-0.5 block text-xs text-slate-400">{description}</span>}
+      </div>
+      <span className="relative inline-flex shrink-0 items-center">
+        <input
+          type="checkbox"
+          checked={Boolean(checked)}
+          onChange={(event) => onChange(event.target.checked)}
+          className="peer sr-only"
+        />
+        <span className="h-6 w-11 rounded-full bg-slate-700 transition peer-checked:bg-cyan-400" />
+        <span className="absolute left-0.5 h-5 w-5 rounded-full bg-white transition peer-checked:translate-x-5" />
+      </span>
+    </label>
+  );
+}
+
 function Panel({ title, right, children }) {
   return (
     <section className="admin-panel min-w-0">
@@ -1669,10 +1802,12 @@ function Panel({ title, right, children }) {
   );
 }
 
-function EmptyState({ loading = false, message = 'No records found.' }) {
+function EmptyState({ loading = false, error = null, message = 'No records found.' }) {
   return (
-    <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-sm text-slate-400">
-      {loading ? 'Loading…' : message}
+    <div className={`rounded-xl border border-dashed p-8 text-center text-sm ${
+      error ? 'border-rose-500/50 bg-rose-950/20 text-rose-200' : 'border-slate-800 text-slate-400'
+    }`}>
+      {loading ? 'Loading…' : error ? `Could not load: ${error}` : message}
     </div>
   );
 }
