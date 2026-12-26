@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Product = require('../models/product');
+const { requireAdmin } = require('../middleware/authMiddleware');
 
 // 1. എല്ലാ പ്രൊഡക്റ്റുകളും കാണാൻ, സെർച്ച്, ഫിൽട്ടർ & സോർട്ടിംഗ് (GET /api/products)
 router.get('/', async (req, res) => {
@@ -64,7 +65,7 @@ router.get('/', async (req, res) => {
     const products = await Product.find(query).sort(sortOption);
     res.json(products);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(err.name === 'CastError' ? 400 : 500).json({ message: err.message });
   }
 });
 
@@ -84,7 +85,7 @@ router.get('/suggestions', async (req, res) => {
       .limit(8);
     res.json(suggestions);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(err.name === 'CastError' ? 400 : 500).json({ message: err.message });
   }
 });
 
@@ -102,12 +103,12 @@ router.get('/:id', async (req, res) => {
 
     res.json({ ...product.toObject(), similarProducts });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(err.name === 'CastError' ? 400 : 500).json({ message: err.message });
   }
 });
 
 // 4. പുതിയ പ്രൊഡക്റ്റ് ചേർക്കാൻ - Admin (POST /api/products)
-router.post('/', async (req, res) => {
+router.post('/', requireAdmin, async (req, res) => {
   const product = new Product(req.body);
   try {
     const newProduct = await product.save();
@@ -117,27 +118,65 @@ router.post('/', async (req, res) => {
   }
 });
 
+router.post('/bulk', requireAdmin, async (req, res) => {
+  try {
+    if (!Array.isArray(req.body?.products) || req.body.products.length === 0) {
+      return res.status(400).json({ message: 'Provide at least one product' });
+    }
+    const products = await Product.insertMany(req.body.products);
+    return res.status(201).json(products);
+  } catch (err) {
+    return res.status(err.name === 'ValidationError' ? 400 : 500).json({ message: err.message });
+  }
+});
+
+router.post('/bulk-delete', requireAdmin, async (req, res) => {
+  if (!Array.isArray(req.body?.ids)) {
+    return res.status(400).json({ message: 'Product IDs must be provided as an array' });
+  }
+  const result = await Product.deleteMany({ _id: { $in: req.body.ids } });
+  return res.json({ success: true, deletedCount: result.deletedCount });
+});
+
 // 5. പ്രൊഡക്റ്റ് അപ്‌ഡേറ്റ് ചെയ്യാൻ - Admin (PUT /api/products/:id)
-router.put('/:id', async (req, res) => {
+router.put('/:id', requireAdmin, async (req, res) => {
   try {
     const updatedProduct = await Product.findByIdAndUpdate(
       req.params.id,
       req.body,
-      { new: true }
+      { new: true, runValidators: true }
     );
-    res.json(updatedProduct);
+    if (!updatedProduct) return res.status(404).json({ message: 'Product not found' });
+    return res.json(updatedProduct);
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    res.status(err.name === 'CastError' || err.name === 'ValidationError' ? 400 : 500)
+      .json({ message: err.message });
+  }
+});
+
+router.patch('/:id', requireAdmin, async (req, res) => {
+  try {
+    const updatedProduct = await Product.findByIdAndUpdate(
+      req.params.id,
+      req.body,
+      { new: true, runValidators: true }
+    );
+    if (!updatedProduct) return res.status(404).json({ message: 'Product not found' });
+    return res.json(updatedProduct);
+  } catch (err) {
+    return res.status(err.name === 'CastError' || err.name === 'ValidationError' ? 400 : 500)
+      .json({ message: err.message });
   }
 });
 
 // 6. പ്രൊഡക്റ്റ് ഡിലീറ്റ് ചെയ്യാൻ - Admin (DELETE /api/products/:id)
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireAdmin, async (req, res) => {
   try {
-    await Product.findByIdAndDelete(req.params.id);
+    const deleted = await Product.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ message: 'Product not found' });
     res.json({ message: 'Product deleted successfully' });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(err.name === 'CastError' ? 400 : 500).json({ message: err.message });
   }
 });
 

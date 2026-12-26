@@ -144,7 +144,28 @@ router.post('/giftcards/redeem', async (req, res) => {
   }
 });
 
-router.use(requireAdmin);
+const adminRoutePatterns = [
+  /^\/dashboard-stats$/,
+  /^\/upload$/,
+  /^\/products(?:\/(?:bulk|bulk-delete|[^/]+))?$/,
+  /^\/categories(?:\/[^/]+)?$/,
+  /^\/coupons(?:\/[^/]+)?$/,
+  /^\/banners(?:\/[^/]+)?$/,
+  /^\/reviews(?:\/[^/]+)?$/,
+  /^\/giftcards(?:\/[^/]+)?$/,
+  /^\/support(?:\/[^/]+)?$/,
+  /^\/users(?:\/[^/]+)?$/,
+  /^\/orders(?:\/[^/]+\/refund)?$/,
+  /^\/config$/,
+  /^\/shipping$/,
+  /^\/theme$/,
+  /^\/pincodes$/
+];
+
+router.use((req, res, next) => {
+  if (!adminRoutePatterns.some((pattern) => pattern.test(req.path))) return next('router');
+  return requireAdmin(req, res, next);
+});
 
 // Helper: Log Admin Activity
 const logActivity = async (action) => {
@@ -229,12 +250,14 @@ router.post('/products/bulk', async (req, res) => {
 
 router.put('/products/:id', async (req, res) => {
   const updated = await Product.findByIdAndUpdate(req.params.id, req.body, { new: true });
+  if (!updated) return res.status(404).json({ message: 'Product not found' });
   await logActivity(`Updated Product: ${updated?.name}`);
   res.json(updated);
 });
 
 router.delete('/products/:id', async (req, res) => {
-  await Product.findByIdAndDelete(req.params.id);
+  const product = await Product.findByIdAndDelete(req.params.id);
+  if (!product) return res.status(404).json({ message: 'Product not found' });
   await logActivity(`Deleted Product ID: ${req.params.id}`);
   res.json({ success: true });
 });
@@ -248,25 +271,58 @@ router.post('/products/bulk-delete', async (req, res) => {
 // --- 3. CATEGORIES ---
 router.get('/categories', async (req, res) => res.json(await Category.find().sort({ createdAt: -1 })));
 router.post('/categories', async (req, res) => res.status(201).json(await Category.create(req.body)));
-router.put('/categories/:id', async (req, res) => res.json(await Category.findByIdAndUpdate(req.params.id, req.body, { new: true })));
-router.delete('/categories/:id', async (req, res) => res.json(await Category.findByIdAndDelete(req.params.id)));
+router.put('/categories/:id', async (req, res) => {
+  const category = await Category.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+  if (!category) return res.status(404).json({ message: 'Category not found' });
+  return res.json(category);
+});
+router.delete('/categories/:id', async (req, res) => {
+  const category = await Category.findByIdAndDelete(req.params.id);
+  if (!category) return res.status(404).json({ message: 'Category not found' });
+  return res.json(category);
+});
 
 // --- 4. COUPONS ---
 router.get('/coupons', async (req, res) => res.json(await Coupon.find().sort({ createdAt: -1 })));
 router.post('/coupons', async (req, res) => res.status(201).json(await Coupon.create(req.body)));
-router.put('/coupons/:id', async (req, res) => res.json(await Coupon.findByIdAndUpdate(req.params.id, req.body, { new: true })));
-router.delete('/coupons/:id', async (req, res) => res.json(await Coupon.findByIdAndDelete(req.params.id)));
+router.put('/coupons/:id', async (req, res) => {
+  const coupon = await Coupon.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+  if (!coupon) return res.status(404).json({ message: 'Coupon not found' });
+  return res.json(coupon);
+});
+router.delete('/coupons/:id', async (req, res) => {
+  const coupon = await Coupon.findByIdAndDelete(req.params.id);
+  if (!coupon) return res.status(404).json({ message: 'Coupon not found' });
+  return res.json(coupon);
+});
 
 // --- 5. BANNERS ---
 router.get('/banners', async (req, res) => res.json(await Banner.find().sort({ createdAt: -1 })));
 router.post('/banners', async (req, res) => res.status(201).json(await Banner.create(req.body)));
-router.put('/banners/:id', async (req, res) => res.json(await Banner.findByIdAndUpdate(req.params.id, req.body, { new: true })));
-router.delete('/banners/:id', async (req, res) => res.json(await Banner.findByIdAndDelete(req.params.id)));
+router.put('/banners/:id', async (req, res) => {
+  const banner = await Banner.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+  if (!banner) return res.status(404).json({ message: 'Banner not found' });
+  return res.json(banner);
+});
+router.delete('/banners/:id', async (req, res) => {
+  const banner = await Banner.findByIdAndDelete(req.params.id);
+  if (!banner) return res.status(404).json({ message: 'Banner not found' });
+  return res.json(banner);
+});
 
 // --- 6. REVIEWS ---
 router.get('/reviews', async (req, res) => res.json(await Review.find().sort({ createdAt: -1 })));
-router.put('/reviews/:id', async (req, res) => res.json(await Review.findByIdAndUpdate(req.params.id, req.body, { new: true })));
-router.delete('/reviews/:id', async (req, res) => res.json(await Review.findByIdAndDelete(req.params.id)));
+router.post('/reviews', async (req, res) => res.status(201).json(await Review.create(req.body)));
+router.put('/reviews/:id', async (req, res) => {
+  const review = await Review.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+  if (!review) return res.status(404).json({ message: 'Review not found' });
+  return res.json(review);
+});
+router.delete('/reviews/:id', async (req, res) => {
+  const review = await Review.findByIdAndDelete(req.params.id);
+  if (!review) return res.status(404).json({ message: 'Review not found' });
+  return res.json(review);
+});
 
 // --- 7. GIFT CARDS ---
 router.get('/giftcards', async (req, res) => res.json(await GiftCard.find().sort({ createdAt: -1 })));
@@ -280,6 +336,19 @@ router.post('/giftcards', async (req, res) => {
     res.status(400).json({ message: err.message });
   }
 });
+router.put('/giftcards/:id', async (req, res) => {
+  const card = await GiftCard.findByIdAndUpdate(req.params.id, req.body, {
+    new: true,
+    runValidators: true
+  });
+  if (!card) return res.status(404).json({ message: 'Gift card not found' });
+  return res.json(card);
+});
+router.delete('/giftcards/:id', async (req, res) => {
+  const card = await GiftCard.findByIdAndDelete(req.params.id);
+  if (!card) return res.status(404).json({ message: 'Gift card not found' });
+  return res.json(card);
+});
 // --- 8. CUSTOMER SUPPORT TICKETS & COMPLAINTS ---
 router.get('/support', async (req, res) => res.json(await SupportTicket.find().sort({ createdAt: -1 })));
 router.post('/support', async (req, res) => {
@@ -291,7 +360,11 @@ router.post('/support', async (req, res) => {
   }
 });
 router.put('/support/:id', async (req, res) => {
-  const updated = await SupportTicket.findByIdAndUpdate(req.params.id, req.body, { new: true });
+  const updated = await SupportTicket.findByIdAndUpdate(req.params.id, req.body, {
+    new: true,
+    runValidators: true
+  });
+  if (!updated) return res.status(404).json({ message: 'Support ticket not found' });
   await logActivity(`Updated Support Ticket: ${updated?._id}`);
   res.json(updated);
 });
@@ -302,12 +375,17 @@ router.get('/users', async (req, res) => {
   res.json(users);
 });
 router.put('/users/:id', async (req, res) => {
-  const updated = await User.findByIdAndUpdate(req.params.id, req.body, { new: true }).select('-password');
+  const updated = await User.findByIdAndUpdate(req.params.id, req.body, {
+    new: true,
+    runValidators: true
+  }).select('-password -otp -otpExpiry');
+  if (!updated) return res.status(404).json({ message: 'User not found' });
   await logActivity(`Updated User Role/Status: ${updated?.email}`);
   res.json(updated);
 });
 router.delete('/users/:id', async (req, res) => {
-  await User.findByIdAndDelete(req.params.id);
+  const user = await User.findByIdAndDelete(req.params.id);
+  if (!user) return res.status(404).json({ message: 'User not found' });
   await logActivity(`Deleted User ID: ${req.params.id}`);
   res.json({ success: true });
 });
@@ -324,6 +402,7 @@ router.put('/orders/:id/refund', async (req, res) => {
     { refundStatus, paymentStatus: refundStatus === 'Completed' ? 'Refunded' : undefined },
     { new: true }
   );
+  if (!order) return res.status(404).json({ message: 'Order not found' });
   await logActivity(`Updated Refund Status (${refundStatus}) for Order: ${order?._id}`);
   res.json(order);
 });
@@ -331,7 +410,7 @@ router.put('/orders/:id/refund', async (req, res) => {
 // --- 11. STORE CONFIG (Theme, Homepage, Shipping, GST, CMS, Notifications) ---
 router.get('/config', async (req, res) => res.json(await loadStoreConfig()));
 
-router.put('/config', async (req, res) => {
+const updateStoreConfig = async (req, res) => {
   const { _id, key, ...updates } = req.body || {};
   const updated = await StoreConfig.findOneAndUpdate(
     { key: 'LORNEX_MAIN_CONFIG' },
@@ -340,7 +419,9 @@ router.put('/config', async (req, res) => {
   );
   await logActivity('Updated Store Configuration / Theme');
   return res.json(updated);
-});
+};
+router.put('/config', updateStoreConfig);
+router.patch('/config', updateStoreConfig);
 
 for (const section of ['shipping', 'theme']) {
   router.route(`/${section}`)
