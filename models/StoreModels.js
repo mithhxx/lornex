@@ -116,6 +116,9 @@ const storeConfigSchema = new mongoose.Schema({
   },
   taxRate: { type: Number, default: 18 },
   showCoupons: { type: Boolean, default: true },
+  showPromoOffers: { type: Boolean, default: false },
+  showFlashSale: { type: Boolean, default: false },
+  soundEffectsEnabled: { type: Boolean, default: true },
   supportContact: {
     whatsappNumber: { type: String, default: '+919876543210' },
     callNumber: { type: String, default: '+919876543210' },
