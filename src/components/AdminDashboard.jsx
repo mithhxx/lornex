@@ -260,15 +260,16 @@ export default function AdminDashboard() {
 
       if (!response.ok) {
         let message = data && typeof data === 'object' && data.message;
-        if (!isLogin && (response.status === 401 || response.status === 403)) {
-          message = response.status === 401
-            ? 'Your admin session expired or is invalid. Sign in again.'
-            : 'Admin access was denied. Sign in with an authorized admin account.';
-          if (readAdminToken() === token) {
-            clearAdminSession();
-            setAuthError(message);
-            setIsAuthenticated(false);
-          }
+        const invalidSession = response.status === 401 && (
+          message === 'Authentication token has expired' ||
+          message === 'Invalid authentication token'
+        );
+
+        if (!isLogin && invalidSession && readAdminToken() === token) {
+          message = 'Your admin session expired or is invalid. Sign in again.';
+          clearAdminSession();
+          setAuthError(message);
+          setIsAuthenticated(false);
         }
         const error = new Error(message || `Request failed (${response.status}).`);
         error.status = response.status;
@@ -349,8 +350,8 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;
-    loadAllData();
-    return undefined;
+    const loadId = window.setTimeout(loadAllData, 0);
+    return () => window.clearTimeout(loadId);
   }, [isAuthenticated, loadAllData]);
 
   const handleAdminLogin = async (event) => {
@@ -365,6 +366,11 @@ export default function AdminDashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: loginEmail.trim().toLowerCase(), password: loginPass }),
       });
+      if (session?.isAdmin !== true) {
+        setAuthError('The backend did not grant admin access to this account.');
+        return;
+      }
+
       const token = session?.token || session?.accessToken || session?.access_token;
       if (typeof token !== 'string' || !token.trim()) {
         setAuthError('The backend did not return an admin session token.');
@@ -372,7 +378,7 @@ export default function AdminDashboard() {
       }
 
       try {
-        window.localStorage.setItem(ADMIN_TOKEN_KEY, token);
+        window.localStorage.setItem(ADMIN_TOKEN_KEY, token.trim());
       } catch {
         setAuthError('Browser storage is unavailable. Enable storage to sign in.');
         return;
