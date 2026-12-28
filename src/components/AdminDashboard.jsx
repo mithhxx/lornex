@@ -156,18 +156,21 @@ function buildConfig(fetchedConfig = {}) {
   };
 }
 
-function readAdminSession() {
+const ADMIN_TOKEN_KEY = 'lornex_admin_token';
+const LOGIN_PATH = '/api/users/login';
+const MISSING_TOKEN_MESSAGE = 'Admin session token is missing. Sign in with your admin account.';
+
+function readAdminToken() {
   try {
-    return typeof window !== 'undefined' &&
-      window.localStorage.getItem('lornex_admin_auth') === 'true';
+    return window.localStorage.getItem(ADMIN_TOKEN_KEY);
   } catch {
-    return false;
+    return null;
   }
 }
 
 function clearAdminSession() {
   try {
-    window.localStorage.removeItem('lornex_admin_auth');
+    window.localStorage.removeItem(ADMIN_TOKEN_KEY);
     return true;
   } catch {
     return false;
@@ -175,10 +178,11 @@ function clearAdminSession() {
 }
 
 export default function AdminDashboard() {
-  const [isAuthenticated, setIsAuthenticated] = useState(readAdminSession);
+  const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(readAdminToken()));
   const [loginEmail, setLoginEmail] = useState('admin@lornex.in');
   const [loginPass, setLoginPass] = useState('');
   const [authError, setAuthError] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -224,15 +228,15 @@ export default function AdminDashboard() {
   const requestJson = useCallback(async (path, options) => {
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
     const headers = new Headers(options?.headers || {});
-    try {
-      const user = JSON.parse(window.localStorage.getItem('userInfo') || 'null');
-      const token = user?.token || user?.accessToken || user?.access_token;
-      if (token && !headers.has('Authorization')) {
-        headers.set('Authorization', `Bearer ${token}`);
-      }
-    } catch {
-      // Malformed optional user profile must not block requests.
+    const isLogin = normalizedPath === LOGIN_PATH;
+    const token = isLogin ? null : readAdminToken();
+
+    if (!isLogin && !token) {
+      setAuthError(MISSING_TOKEN_MESSAGE);
+      setIsAuthenticated(false);
+      throw new Error(MISSING_TOKEN_MESSAGE);
     }
+    if (token) headers.set('Authorization', `Bearer ${token}`);
 
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 15000);
@@ -240,6 +244,7 @@ export default function AdminDashboard() {
       const response = await fetch(`${RESOLVED_API_BASE}${normalizedPath}`, {
         ...options,
         headers,
+        credentials: 'include',
         signal: options?.signal || controller.signal,
       });
       const text = await response.text();
@@ -254,7 +259,17 @@ export default function AdminDashboard() {
       }
 
       if (!response.ok) {
-        const message = data && typeof data === 'object' && data.message;
+        let message = data && typeof data === 'object' && data.message;
+        if (!isLogin && (response.status === 401 || response.status === 403)) {
+          message = response.status === 401
+            ? 'Your admin session expired or is invalid. Sign in again.'
+            : 'Admin access was denied. Sign in with an authorized admin account.';
+          if (readAdminToken() === token) {
+            clearAdminSession();
+            setAuthError(message);
+            setIsAuthenticated(false);
+          }
+        }
         const error = new Error(message || `Request failed (${response.status}).`);
         error.status = response.status;
         throw error;
@@ -338,28 +353,37 @@ export default function AdminDashboard() {
     return undefined;
   }, [isAuthenticated, loadAllData]);
 
-  const handleAdminLogin = (event) => {
+  const handleAdminLogin = async (event) => {
     event.preventDefault();
-    let savedPass;
-    try {
-      savedPass = localStorage.getItem('lornex_admin_pass') || 'lornex2026';
-    } catch {
-      setAuthError('Browser storage is unavailable. Enable storage to sign in.');
-      return;
-    }
+    if (signingIn) return;
+    setSigningIn(true);
+    setAuthError('');
 
-    if (loginEmail.trim().toLowerCase() === 'admin@lornex.in' && loginPass === savedPass) {
+    try {
+      const session = await requestJson(LOGIN_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: loginEmail.trim().toLowerCase(), password: loginPass }),
+      });
+      const token = session?.token || session?.accessToken || session?.access_token;
+      if (typeof token !== 'string' || !token.trim()) {
+        setAuthError('The backend did not return an admin session token.');
+        return;
+      }
+
       try {
-        localStorage.setItem('lornex_admin_auth', 'true');
+        window.localStorage.setItem(ADMIN_TOKEN_KEY, token);
       } catch {
         setAuthError('Browser storage is unavailable. Enable storage to sign in.');
         return;
       }
+      setLoginPass('');
       setIsAuthenticated(true);
-      setAuthError('');
-      return;
+    } catch (error) {
+      setAuthError(error.message || 'Admin sign-in failed.');
+    } finally {
+      setSigningIn(false);
     }
-    setAuthError('Invalid admin credentials.');
   };
 
   const openAddProductModal = () => {
@@ -1365,10 +1389,12 @@ export default function AdminDashboard() {
             <h1 className="mt-4 text-2xl font-black">LORNEX ADMIN CONTROL</h1>
             <p className="text-sm font-semibold text-cyan-300">Protected Store Management Portal</p>
           </div>
-          {authError && <p className="rounded-xl border border-rose-500 bg-rose-950/60 p-3 text-sm text-rose-200">{authError}</p>}
+          {authError && <p role="alert" className="rounded-xl border border-rose-500 bg-rose-950/60 p-3 text-sm text-rose-200">{authError}</p>}
           <Field label="Admin email" type="email" value={loginEmail} onChange={setLoginEmail} required />
           <Field label="Password" type="password" value={loginPass} onChange={setLoginPass} required />
-          <button type="submit" className="primary-button w-full">Unlock Dashboard</button>
+          <button type="submit" disabled={signingIn} className="primary-button w-full">
+            {signingIn ? 'Signing in…' : 'Unlock Dashboard'}
+          </button>
         </form>
         <AdminStyles />
       </div>
