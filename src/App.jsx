@@ -1,15 +1,3 @@
-ഈ src/App.jsx കോഡിൽ പ്രധാനമായും ഉണ്ടായിരുന്ന പ്രശ്നങ്ങളും അവ ശരിയാക്കിയ മാറ്റങ്ങളും താഴെ കൊടുക്കുന്നു:
-പ്രധാന തിരുത്തലുകൾ
- * Syntax Error (വരി 1): Import { Link, ... } എന്നത് വലിയ അക്ഷരം I ആയിരുന്നു. JavaScript-ൽ import ചെറിയ അക്ഷരത്തിലായിരിക്കണം; ഇല്ലെങ്കിൽ ആപ്പ് ബിൽഡ്/റൺ ആവില്ല. അത് import ആക്കി മാറ്റി.
- * Saved For Later (Variant Bug): ഒരേ പ്രൊഡക്റ്റിന്റെ രണ്ട് വേരിയന്റുകൾ (ഉദാ: വേറെ കളർ/സൈസ്) സേവ് ചെയ്താൽ key={item._id} ആയതുകൊണ്ട് ഡ്യൂപ്ലിക്കേറ്റ് കീ എറർ വരാനും, ഒന്ന് ഡിലീറ്റ് ചെയ്യുമ്പോൾ രണ്ടും പോവാനും സാധ്യതയുണ്ടായിരുന്നു. ഇത് getCartItemKey(item) ഉപയോഗിക്കുന്ന രീതിയിലേക്ക് മാറ്റി.
- * Logout സമയത്തെ റീഡയറക്റ്റ്: /admin പേജിൽ ആയിരിക്കുമ്പോൾ ലോഗ് ഔട്ട് ചെയ്താൽ ഹോം പേജിലേക്ക് (/) ഓട്ടോമാറ്റിക്കായി തിരികെ പോകാൻ handleLogout-ൽ navigate('/') ചേർത്തു.
- * Category Fetch ചെക്ക്: fetchStoreData-യിലെ എറർ ടോസ്റ്റ് ചെക്കിൽ categoryRes കൂടി ഉൾപ്പെടുത്തി.
-ശ്രദ്ധിക്കേണ്ട രണ്ട് കാര്യങ്ങൾ
- * Admin ലിങ്ക് കാണാത്തതിന്റെ കാരണം: ഈ ഫയലിലെ isAdminUser ലോജിക് ശരിയാണ്. എന്നിട്ടും Admin ബട്ടൺ വരുന്നില്ലെങ്കിൽ:
-   * നിങ്ങളുടെ .env ഫയലിലോ (Netlify ആണെങ്കിൽ Environment Variables-ൽ) VITE_ADMIN_EMAILS നിങ്ങളുടെ ലോഗിൻ ഇമെയിലിനൊപ്പം സെറ്റ് ചെയ്തിട്ടുണ്ടോ എന്ന് ഉറപ്പാക്കുക (Netlify-ൽ മാറ്റിയാൽ വീണ്ടും redeploy ചെയ്യണം).
-   * അല്ലെങ്കിൽ ബാക്കെൻഡ് ലോഗിൻ റെസ്പോൺസിൽ isAdmin: true വരണം.
- * CheckoutModal totalAmount: CheckoutModal-ലേക്ക് ഇപ്പോൾ Math.max(0, cartSubtotal - discountAmount) ആണ് പാസ് ചെയ്യുന്നത് (shippingFee ചേർക്കാതെ). CheckoutModal ഉള്ളിൽ തന്നെ ഷിപ്പിംഗ് ചാർജ് കൂട്ടുന്നില്ലെങ്കിൽ അത് cartTotal ആക്കി മാറ്റേണ്ടിവരും.
-ശരിയാക്കിയ പൂർണ്ണമായ src/App.jsx
 import { Link, useMatch, useNavigate } from 'react-router-dom';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
@@ -2681,4 +2669,3 @@ function App() {
 }
 
 export default App;
-
