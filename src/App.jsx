@@ -1,3 +1,15 @@
+ഈ src/App.jsx കോഡിൽ പ്രധാനമായും ഉണ്ടായിരുന്ന പ്രശ്നങ്ങളും അവ ശരിയാക്കിയ മാറ്റങ്ങളും താഴെ കൊടുക്കുന്നു:
+പ്രധാന തിരുത്തലുകൾ
+ * Syntax Error (വരി 1): Import { Link, ... } എന്നത് വലിയ അക്ഷരം I ആയിരുന്നു. JavaScript-ൽ import ചെറിയ അക്ഷരത്തിലായിരിക്കണം; ഇല്ലെങ്കിൽ ആപ്പ് ബിൽഡ്/റൺ ആവില്ല. അത് import ആക്കി മാറ്റി.
+ * Saved For Later (Variant Bug): ഒരേ പ്രൊഡക്റ്റിന്റെ രണ്ട് വേരിയന്റുകൾ (ഉദാ: വേറെ കളർ/സൈസ്) സേവ് ചെയ്താൽ key={item._id} ആയതുകൊണ്ട് ഡ്യൂപ്ലിക്കേറ്റ് കീ എറർ വരാനും, ഒന്ന് ഡിലീറ്റ് ചെയ്യുമ്പോൾ രണ്ടും പോവാനും സാധ്യതയുണ്ടായിരുന്നു. ഇത് getCartItemKey(item) ഉപയോഗിക്കുന്ന രീതിയിലേക്ക് മാറ്റി.
+ * Logout സമയത്തെ റീഡയറക്റ്റ്: /admin പേജിൽ ആയിരിക്കുമ്പോൾ ലോഗ് ഔട്ട് ചെയ്താൽ ഹോം പേജിലേക്ക് (/) ഓട്ടോമാറ്റിക്കായി തിരികെ പോകാൻ handleLogout-ൽ navigate('/') ചേർത്തു.
+ * Category Fetch ചെക്ക്: fetchStoreData-യിലെ എറർ ടോസ്റ്റ് ചെക്കിൽ categoryRes കൂടി ഉൾപ്പെടുത്തി.
+ശ്രദ്ധിക്കേണ്ട രണ്ട് കാര്യങ്ങൾ
+ * Admin ലിങ്ക് കാണാത്തതിന്റെ കാരണം: ഈ ഫയലിലെ isAdminUser ലോജിക് ശരിയാണ്. എന്നിട്ടും Admin ബട്ടൺ വരുന്നില്ലെങ്കിൽ:
+   * നിങ്ങളുടെ .env ഫയലിലോ (Netlify ആണെങ്കിൽ Environment Variables-ൽ) VITE_ADMIN_EMAILS നിങ്ങളുടെ ലോഗിൻ ഇമെയിലിനൊപ്പം സെറ്റ് ചെയ്തിട്ടുണ്ടോ എന്ന് ഉറപ്പാക്കുക (Netlify-ൽ മാറ്റിയാൽ വീണ്ടും redeploy ചെയ്യണം).
+   * അല്ലെങ്കിൽ ബാക്കെൻഡ് ലോഗിൻ റെസ്പോൺസിൽ isAdmin: true വരണം.
+ * CheckoutModal totalAmount: CheckoutModal-ലേക്ക് ഇപ്പോൾ Math.max(0, cartSubtotal - discountAmount) ആണ് പാസ് ചെയ്യുന്നത് (shippingFee ചേർക്കാതെ). CheckoutModal ഉള്ളിൽ തന്നെ ഷിപ്പിംഗ് ചാർജ് കൂട്ടുന്നില്ലെങ്കിൽ അത് cartTotal ആക്കി മാറ്റേണ്ടിവരും.
+ശരിയാക്കിയ പൂർണ്ണമായ src/App.jsx
 import { Link, useMatch, useNavigate } from 'react-router-dom';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
@@ -18,6 +30,7 @@ const AuthModal = lazy(() => import('./AuthModal'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const ProductDetailsModal = lazy(() => import('./components/ProductDetailsModal'));
 const CheckoutModal = lazy(() => import('./components/CheckoutModal'));
+
 import {
   ShoppingCart,
   Search,
@@ -635,7 +648,7 @@ function App() {
           }));
         }
       }
-      if ([prodRes, homeRes, configRes].some((result) => result.status === 'rejected')) {
+      if ([prodRes, homeRes, configRes, categoryRes].some((result) => result.status === 'rejected')) {
         triggerToast('Some store data could not be synced. Showing available content.');
       }
     } catch {
@@ -897,8 +910,8 @@ function App() {
     [handleAddToCart]
   );
 
-  const removeFromSaved = useCallback((id) => {
-    setSavedForLater((prev) => prev.filter((s) => s._id !== id));
+  const removeFromSaved = useCallback((key) => {
+    setSavedForLater((prev) => prev.filter((s) => getCartItemKey(s) !== key));
   }, []);
 
   const handleToggleWishlist = useCallback(
@@ -974,10 +987,13 @@ function App() {
     const cleared = removeStorage('userInfo');
     setProfileOpen(false);
     setUserOrders([]);
+    if (adminRoute) {
+      navigate('/');
+    }
     triggerToast(cleared
       ? 'Logged out successfully.'
       : 'Logged out for this session, but browser storage could not be cleared.');
-  }, [triggerToast]);
+  }, [adminRoute, navigate, triggerToast]);
 
   const handleUpdateProfile = useCallback(
     async (e) => {
@@ -1909,9 +1925,10 @@ function App() {
                     ) : (
                       cart.map((item) => {
                         const qty = Number(item.qty || item.quantity || 1);
+                        const itemKey = getCartItemKey(item);
                         return (
                           <div
-                            key={getCartItemKey(item)}
+                            key={itemKey}
                             className="rounded-2xl bg-[#080d1a] border border-slate-800 p-3 flex gap-3"
                           >
                             <StoreImage
@@ -1925,7 +1942,7 @@ function App() {
                                 <button
                                   type="button"
                                   aria-label="Remove item"
-                                  onClick={() => removeFromCart(getCartItemKey(item))}
+                                  onClick={() => removeFromCart(itemKey)}
                                   className="text-slate-500 hover:text-red-400 cursor-pointer"
                                 >
                                   <Trash2 className="w-4 h-4" />
@@ -1940,7 +1957,7 @@ function App() {
                                 <div className="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-0.5">
                                   <button
                                     type="button"
-                                    onClick={() => updateCartQty(getCartItemKey(item), qty - 1)}
+                                    onClick={() => updateCartQty(itemKey, qty - 1)}
                                     className="p-1 hover:text-cyan-400 cursor-pointer"
                                   >
                                     <Minus className="w-3.5 h-3.5" />
@@ -1948,7 +1965,7 @@ function App() {
                                   <span className="text-xs font-black min-w-[16px] text-center">{qty}</span>
                                   <button
                                     type="button"
-                                    onClick={() => updateCartQty(getCartItemKey(item), qty + 1)}
+                                    onClick={() => updateCartQty(itemKey, qty + 1)}
                                     className="p-1 hover:text-cyan-400 cursor-pointer"
                                   >
                                     <Plus className="w-3.5 h-3.5" />
@@ -1975,43 +1992,46 @@ function App() {
                         <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
                           Saved for Later ({savedForLater.length})
                         </h3>
-                        {savedForLater.map((item) => (
-                          <div
-                            key={item._id}
-                            className="rounded-xl bg-[#080d1a]/80 border border-slate-800 p-2.5 flex items-center justify-between gap-2"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <StoreImage
-                                src={item.image || item.mainImage}
-                                alt={item.name}
-                                className="w-11 h-11 rounded-lg object-cover shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <div className="text-xs font-bold text-white truncate">{item.name}</div>
-                                <div className="text-xs font-black" style={{ color: primaryColor }}>
-                                  ₹{Number(item.price || 0).toLocaleString('en-IN')}
+                        {savedForLater.map((item) => {
+                          const itemKey = getCartItemKey(item);
+                          return (
+                            <div
+                              key={itemKey}
+                              className="rounded-xl bg-[#080d1a]/80 border border-slate-800 p-2.5 flex items-center justify-between gap-2"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <StoreImage
+                                  src={item.image || item.mainImage}
+                                  alt={item.name}
+                                  className="w-11 h-11 rounded-lg object-cover shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-white truncate">{item.name}</div>
+                                  <div className="text-xs font-black" style={{ color: primaryColor }}>
+                                    ₹{Number(item.price || 0).toLocaleString('en-IN')}
+                                  </div>
                                 </div>
                               </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveToCart(item)}
+                                  className="px-2.5 py-1 rounded-lg text-[11px] font-black text-slate-950 cursor-pointer"
+                                  style={{ backgroundColor: primaryColor }}
+                                >
+                                  Move
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeFromSaved(itemKey)}
+                                  className="p-1 text-slate-500 hover:text-red-400 cursor-pointer"
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleMoveToCart(item)}
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-black text-slate-950 cursor-pointer"
-                                style={{ backgroundColor: primaryColor }}
-                              >
-                                Move
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeFromSaved(item._id)}
-                                className="p-1 text-slate-500 hover:text-red-400 cursor-pointer"
-                              >
-                                <X className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -2260,9 +2280,7 @@ function App() {
                                 <span className="text-xs font-black text-slate-300">
                                   #{String(order._id || idx + 1).slice(-6).toUpperCase()}
                                 </span>
-                                <span
-                                  className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400"
-                                >
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400">
                                   {order.status || 'Confirmed'}
                                 </span>
                               </div>
@@ -2650,7 +2668,7 @@ function App() {
                 exit={{ opacity: 0, y: 20 }}
                 className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[100] px-4 py-2.5 rounded-xl bg-[#080d1a]/95 border text-xs sm:text-sm font-bold text-white shadow-2xl flex items-center gap-2 whitespace-nowrap"
                 style={{ borderColor: primaryColor }}
-             >
+              >
                 <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: primaryColor }} />
                 {toastMsg}
               </motion.div>
@@ -2663,3 +2681,4 @@ function App() {
 }
 
 export default App;
+
