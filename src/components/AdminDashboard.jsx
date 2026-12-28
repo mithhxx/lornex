@@ -366,12 +366,23 @@ export default function AdminDashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: loginEmail.trim().toLowerCase(), password: loginPass }),
       });
-      if (session?.isAdmin !== true) {
+
+      const isAllowedAdmin =
+        session?.isAdmin === true ||
+        session?.user?.isAdmin === true ||
+        String(session?.role || session?.user?.role || '').toLowerCase() === 'admin';
+
+      if (!isAllowedAdmin) {
         setAuthError('The backend did not grant admin access to this account.');
         return;
       }
 
-      const token = session?.token || session?.accessToken || session?.access_token;
+      const token =
+        session?.token ||
+        session?.accessToken ||
+        session?.access_token ||
+        session?.user?.token;
+
       if (typeof token !== 'string' || !token.trim()) {
         setAuthError('The backend did not return an admin session token.');
         return;
