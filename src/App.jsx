@@ -1,11 +1,11 @@
 import { Link, useMatch, useNavigate } from 'react-router-dom';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
-import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
-import { API_BASE } from './config';
+import { api } from './api';
 import { applyStoreTheme, DEFAULT_CONFIG, DEFAULT_THEME } from './themeConfig';
 import StoreImage from './components/StoreImage';
+import { playUiSound, setSoundPreferences, unlockUiAudio } from './utils/sound';
 
 const adminEmails = new Set(
   (import.meta.env.VITE_ADMIN_EMAILS || '')
@@ -24,6 +24,7 @@ import {
   Search,
   User,
   LogOut,
+  Edit3,
   Plus,
   Minus,
   Check,
@@ -60,6 +61,8 @@ import {
   XCircle,
   CheckCircle2,
   Info,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 
 // ಬೆಂಬಲ ಸಂಖ್ಯೆಗಳು (ಫೋನ್ & ವಾಟ್ಸಪ್)
@@ -220,6 +223,27 @@ const writeStorage = (key, value) => {
     return false;
   }
 };
+
+function getResponseList(payload, keys) {
+  if (Array.isArray(payload)) return payload.filter((item) => item && typeof item === 'object');
+  if (!payload || typeof payload !== 'object') return [];
+  if (Array.isArray(payload.data)) return getResponseList(payload.data, keys);
+  for (const key of keys) {
+    if (Array.isArray(payload[key])) return getResponseList(payload[key], keys);
+  }
+  if (payload.data && typeof payload.data === 'object') return getResponseList(payload.data, keys);
+  return [];
+}
+
+function unwrapResponse(payload, key) {
+  let value = payload;
+  for (let depth = 0; depth < 3 && value && typeof value === 'object'; depth += 1) {
+    if (key && value[key] && typeof value[key] === 'object') return value[key];
+    if (!value.data || typeof value.data !== 'object' || Array.isArray(value.data)) break;
+    value = value.data;
+  }
+  return value;
+}
 
 const removeStorage = (key) => {
   try {
@@ -408,7 +432,23 @@ function App() {
   const [categoriesLoaded, setCategoriesLoaded] = useState(false);
   const [banners, setBanners] = useState([]);
   const [activeBannerIdx, setActiveBannerIdx] = useState(0);
-  const [storeConfig, setStoreConfig] = useState(DEFAULT_CONFIG);
+  const [storeConfig, setStoreConfig] = useState(() => {
+    const savedConfig = readStorage('lornex_store_config', {});
+    const localConfig = savedConfig && typeof savedConfig === 'object' && !Array.isArray(savedConfig)
+      ? savedConfig
+      : {};
+    return {
+      ...DEFAULT_CONFIG,
+      ...localConfig,
+      showPromoCards: localConfig.showPromoCards === true || String(localConfig.showPromoCards).toLowerCase() === 'true',
+      showFlashDrop: localConfig.showFlashDrop === true || String(localConfig.showFlashDrop).toLowerCase() === 'true',
+      enableSoundEffects: localConfig.enableSoundEffects !== false &&
+        String(localConfig.enableSoundEffects).toLowerCase() !== 'false',
+    };
+  });
+  const [cmsPages, setCmsPages] = useState([]);
+  const [storeLoadError, setStoreLoadError] = useState('');
+  const [userSoundEnabled, setUserSoundEnabled] = useState(() => readStorage('lornex_sound_enabled', true) !== false);
   const [themeSettings, setThemeSettings] = useState(() => {
     const storedTheme = readStorage('lornex_site_theme', DEFAULT_THEME);
     const savedTheme = storedTheme && typeof storedTheme === 'object' && !Array.isArray(storedTheme)
@@ -446,6 +486,7 @@ function App() {
     const storedItems = readStorage('lornexWishlist', []);
     return Array.isArray(storedItems) ? storedItems : [];
   });
+  const [wishlistQuantities, setWishlistQuantities] = useState({});
   const [recentlyViewedIds, setRecentlyViewedIds] = useState(() => {
     const storedIds = readStorage('lornexRecent', []);
     return Array.isArray(storedIds) ? storedIds : [];
@@ -484,7 +525,8 @@ function App() {
   // User Orders & Profile Management
   const [userOrders, setUserOrders] = useState([]);
   const [profileTab, setProfileTab] = useState('orders');
-  const [editProfileData, setEditProfileData] = useState({ name: '', mobile: '' });
+  const [editProfileData, setEditProfileData] = useState({ name: '', mobile: '', email: '' });
+  const [editingAddressIndex, setEditingAddressIndex] = useState(null);
   const [newAddress, setNewAddress] = useState({
     fullName: '',
     phone: '',
@@ -494,9 +536,9 @@ function App() {
     pincode: '',
   });
   const [supportForm, setSupportForm] = useState({
-    name: '',
-    email: '',
-    mobile: '',
+    name: user?.name || '',
+    email: user?.email || '',
+    mobile: user?.mobile || '',
     category: 'Order Issue',
     subject: '',
     message: '',
@@ -516,6 +558,7 @@ function App() {
   const copiedTimerRef = useRef(null);
   const addedTimerRef = useRef(null);
   const storageWarningRef = useRef(false);
+  const previousOverlayState = useRef(null);
 
   const googleClientId =
     import.meta.env.VITE_GOOGLE_CLIENT_ID ||
@@ -523,11 +566,23 @@ function App() {
 
   const { primaryColor, secondaryColor, bgColor } = themeSettings;
 
-  const triggerToast = useCallback((msg) => {
+  const triggerToast = useCallback((msg, withSound = true) => {
     clearTimeout(toastTimerRef.current);
     setToastMsg(msg);
+    if (withSound) playUiSound('notification');
     toastTimerRef.current = setTimeout(() => setToastMsg(''), 2200);
   }, []);
+
+  const openSupport = useCallback(() => {
+    setSupportForm((previous) => ({
+      ...previous,
+      name: previous.name || user?.name || '',
+      email: previous.email || user?.email || '',
+      mobile: previous.mobile || user?.mobile || '',
+    }));
+    setSupportSubmitted(false);
+    setSupportOpen(true);
+  }, [user]);
 
   const persistStorage = useCallback((key, value) => {
     const saved = writeStorage(key, value);
@@ -569,57 +624,89 @@ function App() {
     applyStoreTheme({ ...themeSettings, backgroundColor: bgColor });
   }, [themeSettings, bgColor]);
 
+  useEffect(() => {
+    setSoundPreferences(userSoundEnabled, storeConfig.enableSoundEffects !== false);
+  }, [storeConfig.enableSoundEffects, userSoundEnabled]);
+
+  useEffect(() => {
+    const current = [cartOpen, wishlistOpen, profileOpen, supportOpen, checkoutOpen, Boolean(cmsModalData)];
+    if (previousOverlayState.current) {
+      const opened = current.some((isOpen, index) => isOpen && !previousOverlayState.current[index]);
+      const closed = current.some((isOpen, index) => !isOpen && previousOverlayState.current[index]);
+      if (opened) playUiSound('open');
+      else if (closed) playUiSound('close');
+    }
+    previousOverlayState.current = current;
+  }, [cartOpen, wishlistOpen, profileOpen, supportOpen, checkoutOpen, cmsModalData]);
+
+  useEffect(() => {
+    const unlock = () => unlockUiAudio();
+    window.addEventListener('pointerdown', unlock, { once: true, passive: true });
+    window.addEventListener('touchstart', unlock, { once: true, passive: true });
+    window.addEventListener('click', unlock, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('touchstart', unlock);
+      window.removeEventListener('click', unlock);
+    };
+  }, []);
+
+  useEffect(() => {
+    persistStorage('lornex_sound_enabled', userSoundEnabled);
+  }, [persistStorage, userSoundEnabled]);
+
   // Fetch Products, Home Banners & Store Config from Backend
   const fetchStoreData = useCallback(async () => {
     try {
-      const [prodRes, homeRes, configRes, categoryRes] = await Promise.allSettled([
-        axios.get(`${API_BASE}/api/products`, { timeout: 5000 }),
-        axios.get(`${API_BASE}/api/store/home-data`, { timeout: 5000 }),
-        axios.get(`${API_BASE}/api/store/config`, { timeout: 5000 }),
-        axios.get(`${API_BASE}/api/categories`, { timeout: 5000 }),
+      const [prodRes, homeRes, configRes, categoryRes, pagesRes] = await Promise.allSettled([
+        api.get('/api/products'),
+        api.get('/api/store/home-data'),
+        api.get('/api/store/config'),
+        api.get('/api/categories'),
+        api.get('/api/store/pages').catch((error) => {
+          if (error.response?.status !== 404 && error.response?.status !== 405) throw error;
+          return api.get('/api/pages');
+        }),
       ]);
 
       if (prodRes.status === 'fulfilled') {
-        const data = prodRes.value.data;
-        const items = Array.isArray(data)
-          ? data
-          : Array.isArray(data?.products)
-            ? data.products
-            : Array.isArray(data?.data)
-              ? data.data
-              : null;
-        if (items) setProducts(items.filter((item) => item && typeof item === 'object'));
+        const items = getResponseList(prodRes.value.data, ['products', 'items', 'results']);
+        setProducts(items);
+        setStoreLoadError('');
+      } else {
+        setProducts([]);
+        setStoreLoadError('The product catalog could not be reached. Please try again shortly.');
       }
 
       if (homeRes.status === 'fulfilled' && homeRes.value.data) {
-        const data = homeRes.value.data;
-        const nextBanners = Array.isArray(data) ? data : data.banners || data.data?.banners || [];
-        setBanners(Array.isArray(nextBanners)
-          ? nextBanners.filter((item) => item && typeof item === 'object')
-          : []);
+        setBanners(getResponseList(homeRes.value.data, ['banners', 'slides', 'items', 'results']));
       }
 
       if (categoryRes.status === 'fulfilled') {
-        const data = categoryRes.value.data;
-        const items = Array.isArray(data)
-          ? data
-          : Array.isArray(data?.categories)
-            ? data.categories
-            : Array.isArray(data?.data)
-              ? data.data
-              : [];
-        setCategories(items.filter((item) => item && typeof item === 'object'));
+        setCategories(getResponseList(categoryRes.value.data, ['categories', 'items', 'results']));
+        setCategoriesLoaded(true);
+      } else {
         setCategoriesLoaded(true);
       }
 
       if (configRes.status === 'fulfilled' && configRes.value.data) {
-        const responseConfig = configRes.value.data.config || configRes.value.data;
+        const savedStoreConfig = readStorage('lornex_store_config', {});
+        const responseConfig = {
+          ...(savedStoreConfig && typeof savedStoreConfig === 'object' && !Array.isArray(savedStoreConfig)
+            ? savedStoreConfig
+            : {}),
+          ...(unwrapResponse(configRes.value.data, 'config') || {}),
+        };
         const configData = responseConfig && typeof responseConfig === 'object' && !Array.isArray(responseConfig)
           ? responseConfig
-          : DEFAULT_CONFIG;
+          : {};
         setStoreConfig({
           ...DEFAULT_CONFIG,
           ...configData,
+          showPromoCards: configData.showPromoCards === true || String(configData.showPromoCards).toLowerCase() === 'true',
+          showFlashDrop: configData.showFlashDrop === true || String(configData.showFlashDrop).toLowerCase() === 'true',
+          enableSoundEffects: configData.enableSoundEffects !== false &&
+            String(configData.enableSoundEffects).toLowerCase() !== 'false',
           homepageSections: configData.homepageSections ?? DEFAULT_CONFIG.homepageSections,
           shipping: { ...DEFAULT_CONFIG.shipping, ...(configData.shipping || {}) },
           theme: { ...DEFAULT_THEME, ...(configData.theme || {}) },
@@ -636,15 +723,16 @@ function App() {
           }));
         }
       }
-      if ([prodRes, homeRes, configRes, categoryRes].some((result) => result.status === 'rejected')) {
-        triggerToast('Some store data could not be synced. Showing available content.');
+      if (pagesRes.status === 'fulfilled') {
+        setCmsPages(getResponseList(pagesRes.value.data, ['pages', 'cmsPages', 'items', 'results']));
       }
-    } catch {
-      triggerToast('Store data could not be loaded. Please refresh and try again.');
+    } catch (error) {
+      setProducts([]);
+      setStoreLoadError(error.message || 'Store data could not be loaded. Please try again.');
     } finally {
       setLoading(false);
     }
-  }, [triggerToast]);
+  }, []);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -666,13 +754,13 @@ function App() {
   const fetchUserOrders = useCallback(async () => {
     if (!user?._id) return;
     try {
-      const res = await axios.get(`${API_BASE}/api/orders/user/${user._id}`);
-      setUserOrders(res.data || []);
+      const res = await api.get(`/api/orders/user/${encodeURIComponent(user._id)}`);
+      setUserOrders(getResponseList(res.data, ['orders', 'items', 'results']));
     } catch {
       try {
-        const allRes = await axios.get(`${API_BASE}/api/orders`);
-        const matched = (allRes.data || []).filter(
-          (o) => o.user === user._id || o.phone === user.mobile
+        const allRes = await api.get('/api/orders');
+        const matched = getResponseList(allRes.data, ['orders', 'items', 'results']).filter(
+          (order) => (order.user?._id || order.user) === user._id || order.phone === user.mobile
         );
         setUserOrders(matched);
       } catch {
@@ -684,7 +772,7 @@ function App() {
   useEffect(() => {
     if (profileOpen && user) {
       const frame = window.requestAnimationFrame(() => {
-        setEditProfileData({ name: user.name || '', mobile: user.mobile || '' });
+        setEditProfileData({ name: user.name || '', mobile: user.mobile || '', email: user.email || '' });
         void fetchUserOrders();
       });
       return () => window.cancelAnimationFrame(frame);
@@ -852,9 +940,10 @@ function App() {
         return [...prev, { ...itemToAdd, qty: quantityToAdd }];
       });
       setAddedId(product._id);
+      playUiSound('addToCart');
       clearTimeout(addedTimerRef.current);
       addedTimerRef.current = setTimeout(() => setAddedId(null), 1200);
-      triggerToast(`Added ${product.name} to cart`);
+      triggerToast(`Added ${product.name} to cart`, false);
     },
     [triggerToast]
   );
@@ -872,7 +961,8 @@ function App() {
   const removeFromCart = useCallback(
     (id) => {
       setCart((prev) => prev.filter((item) => getCartItemKey(item) !== id));
-      triggerToast('Removed from cart');
+      playUiSound('removeFromCart');
+      triggerToast('Removed from cart', false);
     },
     [triggerToast]
   );
@@ -906,7 +996,8 @@ function App() {
     (id) => {
       setWishlist((prev) => {
         const exists = prev.includes(id);
-        triggerToast(exists ? 'Removed from wishlist' : 'Added to wishlist');
+        playUiSound('wishlist');
+        triggerToast(exists ? 'Removed from wishlist' : 'Added to wishlist', false);
         return exists ? prev.filter((x) => x !== id) : [...prev, id];
       });
     },
@@ -915,6 +1006,7 @@ function App() {
 
   const handleCopyCoupon = useCallback(
     async (code) => {
+      playUiSound('tap');
       try {
         await navigator.clipboard.writeText(code);
       } catch {
@@ -924,7 +1016,7 @@ function App() {
       setCouponInput(code);
       clearTimeout(copiedTimerRef.current);
       copiedTimerRef.current = setTimeout(() => setCopiedCode(''), 2000);
-      triggerToast(`Copied coupon ${code}`);
+      triggerToast(`Copied coupon ${code}`, false);
     },
     [triggerToast]
   );
@@ -933,27 +1025,32 @@ function App() {
     const code = couponInput.trim().toUpperCase();
     if (!code) {
       setCouponError('Please enter a coupon code');
+      playUiSound('error');
       return;
     }
     const found = activeCoupons.find((c) => String(c.code || '').toUpperCase() === code);
     if (!found) {
       setCouponError('Invalid or expired coupon code');
+      playUiSound('error');
       setAppliedCoupon(null);
       return;
     }
     if (code === 'SAVE10' && cartSubtotal < 1999) {
       setCouponError('Minimum order ₹1,999 required for SAVE10');
+      playUiSound('error');
       setAppliedCoupon(null);
       return;
     }
     if (code === 'FREESHIP' && cartSubtotal < 999) {
       setCouponError('Minimum order ₹999 required for FREESHIP');
+      playUiSound('error');
       setAppliedCoupon(null);
       return;
     }
     setAppliedCoupon(found);
     setCouponError('');
-    triggerToast(`Coupon ${code} applied!`);
+    playUiSound('success');
+    triggerToast(`Coupon ${code} applied!`, false);
   }, [couponInput, activeCoupons, cartSubtotal, triggerToast]);
 
   const handleRemoveCoupon = useCallback(() => {
@@ -968,6 +1065,7 @@ function App() {
     setMaxPriceFilter(50000);
     setSearchQuery('');
     setSortBy('newest');
+    playUiSound('filter');
   }, []);
 
   const handleLogout = useCallback(() => {
@@ -991,15 +1089,18 @@ function App() {
         ...user,
         name: editProfileData.name.trim() || user.name,
         mobile: editProfileData.mobile.trim(),
+        email: editProfileData.email.trim() || user.email,
       };
       if (user._id) {
         try {
-          await axios.put(`${API_BASE}/api/users/${user._id}`, {
+          await api.put(`/api/users/${encodeURIComponent(user._id)}`, {
             name: updatedUser.name,
             mobile: updatedUser.mobile,
+            email: editProfileData.email.trim() || user.email,
           });
         } catch (error) {
-          triggerToast(error.response?.data?.message || 'Could not save your profile. Please try again.');
+          playUiSound('error');
+          triggerToast(error.response?.data?.message || 'Could not save your profile. Please try again.', false);
           return;
         }
       }
@@ -1013,7 +1114,7 @@ function App() {
   );
 
   const handleAddAddress = useCallback(
-    (e) => {
+    async (e) => {
       e.preventDefault();
       if (!user) {
         setShowAuth(true);
@@ -1023,8 +1124,20 @@ function App() {
         triggerToast('Please fill required address fields');
         return;
       }
-      const addr = { ...newAddress, id: Date.now() };
-      const updatedUser = { ...user, addresses: [...(user.addresses || []), addr] };
+      const addr = { ...newAddress, id: editingAddressIndex === null ? Date.now() : (user.addresses || [])[editingAddressIndex]?.id || Date.now() };
+      const addresses = [...(user.addresses || [])];
+      if (editingAddressIndex === null) addresses.push(addr);
+      else addresses[editingAddressIndex] = addr;
+      const updatedUser = { ...user, addresses };
+      if (user._id) {
+        try {
+          await api.put(`/api/users/${encodeURIComponent(user._id)}`, { addresses });
+        } catch (error) {
+          playUiSound('error');
+          triggerToast(error.response?.data?.message || 'Could not save your address. Please try again.', false);
+          return;
+        }
+      }
       setUser(updatedUser);
       const saved = persistStorage('userInfo', updatedUser);
       setNewAddress({
@@ -1035,33 +1148,45 @@ function App() {
         state: 'Kerala',
         pincode: '',
       });
+      setEditingAddressIndex(null);
       triggerToast(saved ? 'Address saved.' : 'Address saved for this session; browser storage is unavailable.');
     },
-    [user, newAddress, persistStorage, triggerToast]
+    [user, newAddress, editingAddressIndex, persistStorage, triggerToast]
   );
 
   const handleDeleteAddress = useCallback(
-    (idx) => {
+    async (idx) => {
       if (!user) return;
       const next = (user.addresses || []).filter((_, i) => i !== idx);
+      if (user._id) {
+        try {
+          await api.put(`/api/users/${encodeURIComponent(user._id)}`, { addresses: next });
+        } catch (error) {
+          playUiSound('error');
+          triggerToast(error.response?.data?.message || 'Could not remove your address. Please try again.', false);
+          return;
+        }
+      }
       const updatedUser = { ...user, addresses: next };
       setUser(updatedUser);
       const saved = persistStorage('userInfo', updatedUser);
+      if (editingAddressIndex === idx) setEditingAddressIndex(null);
       triggerToast(saved ? 'Address removed.' : 'Address removed for this session; browser storage is unavailable.');
     },
-    [user, persistStorage, triggerToast]
+    [user, editingAddressIndex, persistStorage, triggerToast]
   );
 
   const handleSubmitSupport = useCallback(
     async (e) => {
       e.preventDefault();
       try {
-        const response = await axios.post(`${API_BASE}/api/support`, supportForm);
+        const response = await api.post('/api/support', supportForm);
         if (response.data?.success === false) {
           throw new Error(response.data.message || 'Support request was not accepted.');
         }
       } catch (error) {
-        triggerToast(error.response?.data?.message || error.message || 'Could not send your support request.');
+        playUiSound('error');
+        triggerToast(error.response?.data?.message || error.message || 'Could not send your support request.', false);
         return;
       }
       setSupportSubmitted(true);
@@ -1215,10 +1340,7 @@ function App() {
 
               <button
                 type="button"
-                onClick={() => {
-                  setSupportSubmitted(false);
-                  setSupportOpen(true);
-                }}
+                onClick={openSupport}
                 className="flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-slate-800/80 text-slate-200 cursor-pointer"
               >
                 <HelpCircle className="w-5 h-5 shrink-0 text-sky-400" />
@@ -1248,19 +1370,19 @@ function App() {
           >
             {/* Sticky Header */}
             <header className="sticky top-0 z-20 bg-[#050914]/90 backdrop-blur-md border-b border-slate-800/90">
-              <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+              <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
                 <button
                   type="button"
                   onClick={() => mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
                   className="flex items-center gap-2 shrink-0 cursor-pointer"
                 >
                   <div
-                    className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-950 font-black shadow-lg"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-950 font-black shadow-lg"
                     style={{ background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})` }}
                   >
                     <Zap className="w-5 h-5" />
                   </div>
-                  <span className="font-black text-lg sm:text-xl tracking-wider hidden sm:inline">LORNEX</span>
+                  <span className="font-black text-sm sm:text-xl tracking-wider">LORNEX</span>
                 </button>
 
                 {/* Search Bar */}
@@ -1384,10 +1506,7 @@ function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setSupportSubmitted(false);
-                        setSupportOpen(true);
-                      }}
+                      onClick={openSupport}
                       className="px-4 py-2.5 sm:px-6 sm:py-3 rounded-xl font-bold text-xs sm:text-base bg-white/10 hover:bg-white/15 border border-white/20 cursor-pointer"
                     >
                       Need Help?
@@ -1432,7 +1551,7 @@ function App() {
               </section>
 
               {/* Deal Countdown Strip */}
-              <section style={homepageSectionStyle('deals')} className="rounded-2xl bg-[#080d1a]/95 border border-slate-800 p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              {storeConfig.showFlashDrop && <section style={homepageSectionStyle('deals')} className="rounded-2xl bg-[#080d1a]/95 border border-slate-800 p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div
                     className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
@@ -1448,24 +1567,41 @@ function App() {
                   </div>
                 </div>
                 <DealCountdown primaryColor={primaryColor} />
-              </section>
+              </section>}
 
               {/* Category Visuals */}
               <section style={homepageSectionStyle('categories')}>
-                <div className="flex items-center justify-between mb-3 sm:mb-4">
-                  <h2 className="text-lg sm:text-2xl font-black">Shop by Category</h2>
-                  {selectedCategory !== 'All' && (
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h2 className="shrink-0 text-sm sm:text-xl font-black">Shop by Category</h2>
+                  <div className="flex min-w-0 items-center justify-end gap-1.5">
+                    <select
+                      aria-label="Sort products"
+                      value={sortBy}
+                      onChange={(event) => {
+                        setSortBy(event.target.value);
+                        playUiSound('filter');
+                      }}
+                      className="min-w-0 max-w-[145px] rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-[10px] sm:max-w-none sm:px-3 sm:text-xs font-bold text-white"
+                    >
+                      <option value="newest">Featured</option>
+                      <option value="price-low">Price: Low to High</option>
+                      <option value="price-high">Price: High to Low</option>
+                      <option value="rating">Top Rated</option>
+                    </select>
                     <button
                       type="button"
-                      onClick={() => setSelectedCategory('All')}
-                      className="text-xs sm:text-sm font-bold cursor-pointer hover:underline"
-                      style={{ color: primaryColor }}
+                      onClick={() => {
+                        setShowFilters((previous) => !previous);
+                        playUiSound('filter');
+                      }}
+                      className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-[10px] sm:px-3 sm:text-xs font-bold cursor-pointer"
                     >
-                      Show All
+                      <SlidersHorizontal className="h-3.5 w-3.5" style={{ color: primaryColor }} />
+                      Filters
                     </button>
-                  )}
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+                <div className="flex gap-2 overflow-x-auto pb-1">
                   {storefrontCategories.map((cat) => {
                     const Icon = cat.icon;
                     const active = selectedCategory === cat.name;
@@ -1475,26 +1611,15 @@ function App() {
                         type="button"
                         onClick={() => {
                           setSelectedCategory(cat.name);
-                          scrollToCatalog();
+                          playUiSound('category');
                         }}
-                        className={`relative h-24 sm:h-32 rounded-2xl overflow-hidden border-2 text-left cursor-pointer group transition-all ${
-                          active ? 'shadow-lg scale-[1.02]' : 'border-slate-800 hover:border-slate-600'
+                        className={`flex h-10 shrink-0 items-center gap-2 rounded-xl border px-3 text-left cursor-pointer transition-colors ${
+                          active ? 'border-cyan-400 bg-cyan-400/10' : 'border-slate-800 bg-[#080d1a] hover:border-slate-600'
                         }`}
                         style={active ? { borderColor: primaryColor } : undefined}
                       >
-                        <StoreImage
-                          src={cat.image}
-                          alt={cat.label}
-                          loading="lazy"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#02040a]/95 via-[#02040a]/55 to-transparent p-3 flex flex-col justify-end">
-                          <div className="flex items-center gap-1.5">
-                            <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" style={{ color: primaryColor }} />
-                            <span className="text-xs sm:text-sm font-black text-white">{cat.label}</span>
-                          </div>
-                          <span className="text-[10px] sm:text-xs text-slate-300 font-semibold">{cat.subtitle}</span>
-                        </div>
+                        <Icon className="h-4 w-4 shrink-0" style={{ color: primaryColor }} />
+                        <span className="whitespace-nowrap text-xs font-bold">{cat.label}</span>
                       </button>
                     );
                   })}
@@ -1502,14 +1627,14 @@ function App() {
               </section>
 
               {/* Coupon Cards */}
-              {storeConfig?.showCoupons !== false && (
+              {storeConfig?.showPromoCards && storeConfig?.showCoupons !== false && (
               <section style={homepageSectionStyle('coupons')}>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                   {activeCoupons.map((c) => {
                     const isCopied = copiedCode === c.code;
                     return (
                       <div
-                        key={c.code}
+                        key={c.code || c._id || c.title}
                         className="rounded-2xl bg-[#080d1a]/95 border border-dashed border-slate-700 p-4 flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3 min-w-0">
@@ -1554,27 +1679,6 @@ function App() {
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value)}
-                      className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
-                    >
-                      <option value="newest">Sort: Featured</option>
-                      <option value="price-low">Price: Low to High</option>
-                      <option value="price-high">Price: High to Low</option>
-                      <option value="rating">Top Rated</option>
-                    </select>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowFilters((prev) => !prev)}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400 text-xs sm:text-sm font-bold cursor-pointer"
-                    >
-                      <SlidersHorizontal className="w-4 h-4" style={{ color: primaryColor }} />
-                      Filters
-                    </button>
-                  </div>
                 </div>
 
                 <AnimatePresence>
@@ -1655,8 +1759,8 @@ function App() {
                 ) : filteredProducts.length === 0 ? (
                   <div className="rounded-2xl bg-[#080d1a]/95 border border-slate-800 p-10 text-center flex flex-col items-center">
                     <PackageOpen className="w-12 h-12 text-slate-500 mb-3" />
-                    <h3 className="text-lg font-black text-white">No products match your filter</h3>
-                    <p className="text-sm text-slate-400 mt-1">Try adjusting your search query or price limit.</p>
+                    <h3 className="text-lg font-black text-white">{storeLoadError ? 'Catalog temporarily unavailable' : 'No products match your filter'}</h3>
+                    <p className="text-sm text-slate-400 mt-1">{storeLoadError || 'Try adjusting your search query or price limit.'}</p>
                     <button
                       type="button"
                       onClick={handleResetFilters}
@@ -1668,9 +1772,9 @@ function App() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-                    {filteredProducts.map((product) => (
+                    {filteredProducts.map((product, index) => (
                       <ProductCard
-                        key={product._id}
+                        key={product._id || product.sku || index}
                         product={product}
                         isAdded={addedId === product._id}
                         isWished={wishlist.includes(product._id)}
@@ -1715,38 +1819,26 @@ function App() {
                 </section>
               )}
 
-              {/* Trust Strip */}
-              <section style={{ order: homepageSections.length + 2 }} className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            </main>
+
+            {/* Footer */}
+            <footer className="mt-10 border-t border-slate-800 bg-[#050914] px-4 sm:px-8 py-8">
+              <div className="max-w-7xl mx-auto mb-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[
                   { icon: Truck, title: 'Free Delivery', desc: 'Orders above ₹999' },
                   { icon: ShieldCheck, title: '1 Year Warranty', desc: 'Verified tech quality' },
                   { icon: RotateCcw, title: 'Easy Returns', desc: '7-day replacement window' },
                   { icon: Phone, title: 'Direct Support', desc: SUPPORT_PHONE_DISPLAY },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <div
-                      key={item.title}
-                      className="rounded-2xl bg-[#080d1a]/95 border border-slate-800 p-4 flex items-center gap-3"
-                    >
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: `${primaryColor}20`, color: primaryColor }}
-                      >
-                        <Icon className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs sm:text-sm font-black text-white">{item.title}</div>
-                        <div className="text-[11px] text-slate-400 truncate">{item.desc}</div>
-                      </div>
+                ].map(({ icon: Icon, title, desc }) => (
+                  <div key={title} className="flex items-center gap-3 rounded-xl border border-slate-800 bg-[#080d1a] p-3">
+                    <Icon className="h-5 w-5 shrink-0" style={{ color: primaryColor }} />
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-white">{title}</div>
+                      <div className="truncate text-[10px] text-slate-400">{desc}</div>
                     </div>
-                  );
-                })}
-              </section>
-            </main>
-
-            {/* Footer */}
-            <footer className="mt-10 border-t border-slate-800 bg-[#050914] px-4 sm:px-8 py-8">
+                  </div>
+                ))}
+              </div>
               <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                 <div>
                   <div className="flex items-center gap-2 font-black text-lg tracking-wider" style={{ color: primaryColor }}>
@@ -1758,34 +1850,19 @@ function App() {
                 </div>
 
                 <div className="flex flex-wrap gap-4 text-xs font-bold text-slate-300">
-                  <button
-                    type="button"
-                    onClick={() => openCmsModal('About Lornex', 'Lornex delivers curated smartwatches, studio audio, gadgets, and fast-charging accessories across India.')}
-                    className="hover:text-white cursor-pointer"
-                  >
-                    About
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openCmsModal('Privacy Policy', 'Your account, order, and address details are used strictly to process deliveries and support inquiries.')}
-                    className="hover:text-white cursor-pointer"
-                  >
-                    Privacy Policy
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openCmsModal('Returns & Refunds', 'Eligible unopened or defective items can be exchanged or returned within 7 days of delivery.')}
-                    className="hover:text-white cursor-pointer"
-                  >
-                    Returns
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openCmsModal('Terms of Service', 'All prices are listed in INR. Coupon eligibility is validated at checkout.')}
-                    className="hover:text-white cursor-pointer"
-                  >
-                    Terms
-                  </button>
+                  {(cmsPages.length ? cmsPages.filter((page) => page.isActive !== false && String(page.status || '').toLowerCase() !== 'inactive') : [
+                    { title: 'About', content: 'Lornex delivers curated electronics and support across India.' },
+                    { title: 'Privacy Policy', content: 'Your account and order details are used to process deliveries and support inquiries.' },
+                    { title: 'Returns', content: 'Review the product return policy with our support team.' },
+                    { title: 'Terms', content: 'All prices are listed in INR. Coupon eligibility is validated at checkout.' },
+                  ]).map((page) => (
+                    <button
+                      key={page._id || page.slug || page.title}
+                      type="button"
+                      onClick={() => openCmsModal(page.title || page.name, String(page.content || page.body || page.description || ''))}
+                      className="hover:text-white cursor-pointer"
+                    >{page.title || page.name}</button>
+                  ))}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -1852,10 +1929,7 @@ function App() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setSupportSubmitted(false);
-                setSupportOpen(true);
-              }}
+              onClick={openSupport}
               className="flex flex-col items-center gap-0.5 text-slate-300 cursor-pointer"
             >
               <HelpCircle className="w-5 h-5 text-sky-400" />
@@ -1883,11 +1957,11 @@ function App() {
                   className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40"
                 />
                 <motion.aside
-                  initial={{ x: '100%' }}
-                  animate={{ x: 0 }}
-                  exit={{ x: '100%' }}
+                  initial={{ opacity: 0, y: 24 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 24 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-                  className="fixed top-0 right-0 bottom-0 w-full max-w-md bg-[#050914] border-l border-slate-800 z-50 flex flex-col shadow-2xl"
+                  className="fixed inset-x-0 bottom-0 top-auto z-50 flex max-h-[86dvh] w-full flex-col rounded-t-2xl border border-slate-800 bg-[#050914] shadow-2xl sm:inset-y-0 sm:left-auto sm:right-0 sm:top-0 sm:bottom-0 sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:border-l"
                 >
                   <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between shrink-0">
                     <div className="flex items-center gap-2">
@@ -2123,11 +2197,11 @@ function App() {
                   className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40"
                 />
                 <motion.aside
-                  initial={{ x: '100%' }}
-                  animate={{ x: 0 }}
-                  exit={{ x: '100%' }}
+                  initial={{ opacity: 0, y: 24 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 24 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-                  className="fixed top-0 right-0 bottom-0 w-full max-w-md bg-[#050914] border-l border-slate-800 z-50 flex flex-col shadow-2xl"
+                  className="fixed inset-x-0 bottom-0 top-auto z-50 flex max-h-[86dvh] w-full flex-col rounded-t-2xl border border-slate-800 bg-[#050914] shadow-2xl sm:inset-y-0 sm:left-auto sm:right-0 sm:top-0 sm:bottom-0 sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:border-l"
                 >
                   <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
                     <h2 className="text-lg font-black flex items-center gap-2">
@@ -2165,10 +2239,15 @@ function App() {
                             </p>
                           </div>
                           <div className="flex flex-col gap-1.5 shrink-0">
+                            <div className="flex items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-1 py-1">
+                              <button type="button" aria-label="Decrease quantity" onClick={() => setWishlistQuantities((prev) => ({ ...prev, [item._id]: Math.max(1, (prev[item._id] || 1) - 1) }))} className="text-slate-300">−</button>
+                              <span className="min-w-3 text-center text-xs">{wishlistQuantities[item._id] || 1}</span>
+                              <button type="button" aria-label="Increase quantity" onClick={() => setWishlistQuantities((prev) => ({ ...prev, [item._id]: Math.min(99, (prev[item._id] || 1) + 1) }))} className="text-slate-300">+</button>
+                            </div>
                             <button
                               type="button"
                               onClick={() => {
-                                handleAddToCart(item, 1);
+                                handleAddToCart(item, wishlistQuantities[item._id] || 1);
                                 setWishlistOpen(false);
                                 setCartOpen(true);
                               }}
@@ -2206,11 +2285,11 @@ function App() {
                   className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40"
                 />
                 <motion.aside
-                  initial={{ x: '100%' }}
-                  animate={{ x: 0 }}
-                  exit={{ x: '100%' }}
+                  initial={{ opacity: 0, y: 24 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 24 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-                  className="fixed top-0 right-0 bottom-0 w-full max-w-md bg-[#050914] border-l border-slate-800 z-50 flex flex-col shadow-2xl"
+                  className="fixed inset-x-0 bottom-0 top-auto z-50 flex max-h-[86dvh] w-full flex-col rounded-t-2xl border border-slate-800 bg-[#050914] shadow-2xl sm:inset-y-0 sm:left-auto sm:right-0 sm:top-0 sm:bottom-0 sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:border-l"
                 >
                   <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
                     <div>
@@ -2238,7 +2317,10 @@ function App() {
                         <button
                           key={t.id}
                           type="button"
-                          onClick={() => setProfileTab(t.id)}
+                          onClick={() => {
+                            setProfileTab(t.id);
+                            playUiSound('tab');
+                          }}
                           className={`flex-1 py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
                             active ? 'text-white' : 'border-transparent text-slate-400'
                           }`}
@@ -2268,13 +2350,28 @@ function App() {
                                 <span className="text-xs font-black text-slate-300">
                                   #{String(order._id || idx + 1).slice(-6).toUpperCase()}
                                 </span>
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400">
+                                <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                                  String(order.status || '').toLowerCase() === 'delivered'
+                                    ? 'bg-emerald-500/20 text-emerald-400'
+                                    : ['cancelled', 'returned'].includes(String(order.status || '').toLowerCase())
+                                      ? 'bg-rose-500/20 text-rose-300'
+                                      : 'bg-amber-500/20 text-amber-300'
+                                }`}>
                                   {order.status || 'Confirmed'}
                                 </span>
                               </div>
                               <div className="text-sm font-black" style={{ color: primaryColor }}>
-                                ₹{Number(order.totalPrice || order.totalAmount || 0).toLocaleString('en-IN')}
+                                ₹{Number(order.totalPrice || order.totalAmount || order.grandTotal || order.amount || 0).toLocaleString('en-IN')}
                               </div>
+                              <p className="text-xs text-slate-400">
+                                {order.items?.length || 0} items
+                                {order.createdAt ? ` · ${new Date(order.createdAt).toLocaleDateString()}` : ''}
+                              </p>
+                              {order.items?.length > 0 && (
+                                <p className="line-clamp-2 text-xs text-slate-300">
+                                  {order.items.map((item) => item.name || item.productName || 'Product').join(', ')}
+                                </p>
+                              )}
                             </div>
                           ))
                         )}
@@ -2301,6 +2398,15 @@ function App() {
                             className="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-cyan-400"
                           />
                         </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-400 mb-1">Email Address</label>
+                          <input
+                            type="email"
+                            value={editProfileData.email}
+                            onChange={(e) => setEditProfileData((previous) => ({ ...previous, email: e.target.value }))}
+                            className="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-cyan-400"
+                          />
+                        </div>
                         <button
                           type="submit"
                           className="w-full py-2.5 rounded-xl font-black text-slate-950 text-sm cursor-pointer"
@@ -2308,6 +2414,41 @@ function App() {
                         >
                           Save Changes
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const enabled = !userSoundEnabled;
+                            setUserSoundEnabled(enabled);
+                            playUiSound('tab');
+                          }}
+                          className="w-full flex items-center justify-between rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm font-bold"
+                        >
+                          <span className="flex items-center gap-2">
+                            {userSoundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                            UI sound effects
+                          </span>
+                          <span className="text-xs text-slate-400">{userSoundEnabled ? 'On' : 'Off'}</span>
+                        </button>
+                        <div className="space-y-3 rounded-xl border border-slate-800 bg-[#080d1a] p-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-bold">Saved items</span>
+                            <button type="button" onClick={() => { setProfileOpen(false); setWishlistOpen(true); }} className="text-xs font-bold" style={{ color: primaryColor }}>
+                              Wishlist ({wishlist.length})
+                            </button>
+                          </div>
+                          <div className="text-xs font-bold text-slate-400">Coupons</div>
+                          {activeCoupons.map((coupon) => (
+                            <button key={coupon.code} type="button" onClick={() => handleCopyCoupon(coupon.code)} className="mr-2 rounded-lg border border-slate-700 px-2 py-1 text-[11px] font-bold text-cyan-200">
+                              {coupon.code}
+                            </button>
+                          ))}
+                          <p className="text-[11px] text-slate-400">Gift cards can be applied securely during checkout.</p>
+                          <div className="flex gap-2">
+                            <a href={`tel:${SUPPORT_PHONE}`} className="flex-1 rounded-lg border border-slate-700 py-2 text-center text-xs font-bold">Call</a>
+                            <a href={`https://wa.me/${SUPPORT_WHATSAPP}`} target="_blank" rel="noreferrer" className="flex-1 rounded-lg border border-slate-700 py-2 text-center text-xs font-bold">WhatsApp</a>
+                            <button type="button" onClick={() => { setProfileOpen(false); openSupport(); }} className="flex-1 rounded-lg border border-slate-700 py-2 text-xs font-bold">Ticket</button>
+                          </div>
+                        </div>
                         {isAdminUser && (
                           <button
                             type="button"
@@ -2347,6 +2488,22 @@ function App() {
                             </div>
                             <button
                               type="button"
+                              aria-label="Edit address"
+                              onClick={() => {
+                                setEditingAddressIndex(idx);
+                                setNewAddress({
+                                  fullName: addr.fullName || '',
+                                  phone: addr.phone || '',
+                                  houseStreet: addr.houseStreet || '',
+                                  city: addr.city || '',
+                                  state: addr.state || 'Kerala',
+                                  pincode: addr.pincode || '',
+                                });
+                              }}
+                              className="text-slate-400 hover:text-cyan-300"
+                            ><Edit3 className="h-4 w-4" /></button>
+                            <button
+                              type="button"
                               onClick={() => handleDeleteAddress(idx)}
                               className="text-slate-500 hover:text-red-400 cursor-pointer"
                             >
@@ -2357,7 +2514,7 @@ function App() {
 
                         <form onSubmit={handleAddAddress} className="space-y-2.5 pt-2 border-t border-slate-800">
                           <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-                            Add New Address
+                            {editingAddressIndex === null ? 'Add New Address' : 'Edit Address'}
                           </h3>
                           <input
                             type="text"
@@ -2401,7 +2558,7 @@ function App() {
                             className="w-full py-2.5 rounded-xl font-black text-slate-950 text-xs cursor-pointer"
                             style={{ backgroundColor: primaryColor }}
                           >
-                            Save Address
+                            {editingAddressIndex === null ? 'Save Address' : 'Update Address'}
                           </button>
                         </form>
                       </div>
@@ -2609,7 +2766,8 @@ function App() {
                   setAppliedCoupon(null);
                   setCouponInput('');
                   setCheckoutOpen(false);
-                  triggerToast('Order placed successfully!');
+                  playUiSound('success');
+                  triggerToast('Order placed successfully!', false);
                 }}
                 primaryColor={primaryColor}
               />
@@ -2623,11 +2781,17 @@ function App() {
                 isOpen={showAuth}
                 onClose={() => setShowAuth(false)}
                 onLoginSuccess={(userData) => {
-                  setUser(userData);
-                  const saved = persistStorage('userInfo', userData);
+                  const session = userData || {};
+                  const userRecord = session.user && typeof session.user === 'object' ? session.user : session;
+                  const normalizedUser = {
+                    ...userRecord,
+                    token: session.token || session.accessToken || session.access_token || userRecord.token || userRecord.accessToken,
+                  };
+                  setUser(normalizedUser);
+                  const saved = persistStorage('userInfo', normalizedUser);
                   setShowAuth(false);
                   triggerToast(saved
-                    ? `Welcome, ${userData?.name || 'User'}!`
+                    ? `Welcome, ${normalizedUser?.name || 'User'}!`
                     : 'Signed in for this session; browser storage is unavailable.');
                 }}
               />

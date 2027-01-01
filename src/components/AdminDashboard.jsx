@@ -10,13 +10,7 @@ import {
   LogOut, RefreshCw, Menu, X, Sparkles, Gift, HelpCircle
 } from 'lucide-react';
 
-const FALLBACK_API_BASE = 'https://lornex-1.onrender.com';
-const RESOLVED_API_BASE = String(
-  API_BASE || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || FALLBACK_API_BASE
-)
-  .trim()
-  .replace(/\/+$/, '')
-  .replace(/\/api$/i, '');
+const RESOLVED_API_BASE = API_BASE;
 
 const LOCAL_CONFIG_KEY = 'lornex_store_config';
 
@@ -81,6 +75,7 @@ const ENDPOINTS = {
   banners: '/api/admin/banners',
   reviews: '/api/admin/reviews',
   config: '/api/admin/config',
+  cms: '/api/admin/pages',
 };
 
 const READ_FALLBACKS = {
@@ -93,15 +88,28 @@ const READ_FALLBACKS = {
   banners: ['/api/store/home-data'],
   reviews: ['/api/reviews'],
   config: ['/api/store/config'],
+  cms: ['/api/pages', '/api/store/pages'],
 };
 
 function normalizeList(data, key) {
   if (Array.isArray(data)) return data.filter((item) => item && typeof item === 'object');
   if (!data || typeof data !== 'object') return [];
-  if (Array.isArray(data[key])) return normalizeList(data[key], key);
-  if (Array.isArray(data.items)) return normalizeList(data.items, key);
-  if (Array.isArray(data.data)) return normalizeList(data.data, key);
-  if (Array.isArray(data.results)) return normalizeList(data.results, key);
+  const aliases = {
+    products: ['products', 'items', 'results'],
+    categories: ['categories', 'items', 'results'],
+    orders: ['orders', 'items', 'results'],
+    customers: ['customers', 'users', 'items', 'results'],
+    coupons: ['coupons', 'items', 'results'],
+    giftcards: ['giftcards', 'giftCards', 'giftcards', 'items', 'results'],
+    support: ['tickets', 'supportTickets', 'requests', 'items', 'results'],
+    banners: ['banners', 'items', 'results'],
+    reviews: ['reviews', 'items', 'results'],
+    cms: ['pages', 'cmsPages', 'items', 'results'],
+  };
+  for (const name of aliases[key] || [key, 'items', 'results']) {
+    if (Array.isArray(data[name])) return normalizeList(data[name], key);
+  }
+  if (data.data && typeof data.data === 'object') return normalizeList(data.data, key);
   return [];
 }
 
@@ -147,9 +155,10 @@ function buildConfig(fetchedConfig = {}) {
   };
   return {
     ...merged,
-    showPromoCards: Boolean(merged.showPromoCards),
-    showFlashDrop: Boolean(merged.showFlashDrop),
-    enableSoundEffects: merged.enableSoundEffects !== false,
+    showPromoCards: merged.showPromoCards === true || String(merged.showPromoCards).toLowerCase() === 'true',
+    showFlashDrop: merged.showFlashDrop === true || String(merged.showFlashDrop).toLowerCase() === 'true',
+    enableSoundEffects: merged.enableSoundEffects !== false &&
+      String(merged.enableSoundEffects).toLowerCase() !== 'false',
     homepageSections: fetchedConfig?.homepageSections ?? localConfig.homepageSections ?? DEFAULT_CONFIG.homepageSections ?? [],
     shipping: { ...DEFAULT_CONFIG.shipping, ...(localConfig.shipping || {}), ...(fetchedConfig?.shipping || {}) },
     theme: { ...DEFAULT_THEME, ...(localConfig.theme || {}), ...(fetchedConfig?.theme || {}) },
@@ -201,6 +210,7 @@ export default function AdminDashboard() {
   const [supportTickets, setSupportTickets] = useState([]);
   const [banners, setBanners] = useState([]);
   const [reviews, setReviews] = useState([]);
+  const [cmsPages, setCmsPages] = useState([]);
 
   const initialConfig = useMemo(() => buildConfig(), []);
   const [config, setConfig] = useState(initialConfig);
@@ -244,7 +254,7 @@ export default function AdminDashboard() {
       const response = await fetch(`${RESOLVED_API_BASE}${normalizedPath}`, {
         ...options,
         headers,
-        credentials: 'include',
+        credentials: 'omit',
         signal: options?.signal || controller.signal,
       });
       const text = await response.text();
@@ -321,15 +331,19 @@ export default function AdminDashboard() {
       if (successfulKeys.has('products')) setProducts(normalizeList(dataByKey.products, 'products'));
       if (successfulKeys.has('categories')) setCategories(normalizeList(dataByKey.categories, 'categories'));
       if (successfulKeys.has('orders')) setOrders(normalizeList(dataByKey.orders, 'orders'));
-      if (successfulKeys.has('customers')) setRegisteredUsers(normalizeList(dataByKey.customers, 'users'));
+      if (successfulKeys.has('customers')) setRegisteredUsers(normalizeList(dataByKey.customers, 'customers'));
       if (successfulKeys.has('coupons')) setCoupons(normalizeList(dataByKey.coupons, 'coupons'));
       if (successfulKeys.has('giftcards')) setGiftCards(normalizeList(dataByKey.giftcards, 'giftcards'));
-      if (successfulKeys.has('support')) setSupportTickets(normalizeList(dataByKey.support, 'tickets'));
+      if (successfulKeys.has('support')) setSupportTickets(normalizeList(dataByKey.support, 'support'));
       if (successfulKeys.has('banners')) setBanners(normalizeList(dataByKey.banners, 'banners'));
       if (successfulKeys.has('reviews')) setReviews(normalizeList(dataByKey.reviews, 'reviews'));
+      if (successfulKeys.has('cms')) setCmsPages(normalizeList(dataByKey.cms, 'cms'));
 
       if (successfulKeys.has('config')) {
-        const responseConfig = dataByKey.config?.config || dataByKey.config;
+        const responseConfig = dataByKey.config?.config ||
+          dataByKey.config?.data?.config ||
+          dataByKey.config?.data ||
+          dataByKey.config;
         const nextConfig = buildConfig(responseConfig);
         setConfig(nextConfig);
         setConfigDraft(nextConfig);
@@ -337,16 +351,15 @@ export default function AdminDashboard() {
         applyStoreTheme(nextConfig.theme);
       }
 
-      const failedKeys = Object.keys(nextErrors);
-      if (failedKeys.length) {
-        notify(`Could not load: ${failedKeys.join(', ')}`, 'error');
-      }
-    } catch {
-      notify('Could not sync with the backend.', 'error');
+    } catch (error) {
+      setSectionErrors((previous) => ({
+        ...previous,
+        dashboard: error.message || 'Could not sync with the backend.',
+      }));
     } finally {
       setLoading(false);
     }
-  }, [loadResource, notify]);
+  }, [loadResource]);
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;
@@ -713,11 +726,13 @@ export default function AdminDashboard() {
   };
 
   const metrics = useMemo(() => {
-    const validOrders = orders.filter(
-      (order) => !['Cancelled', 'Returned'].includes(order.status)
+    const validOrders = orders.filter((order) =>
+      !['cancelled', 'returned'].includes(String(order.status || '').toLowerCase())
     );
     const totalRevenue = validOrders.reduce(
-      (total, order) => total + Number(order.totalAmount ?? order.amount ?? 0),
+      (total, order) => total + Number(
+        order.totalAmount ?? order.totalPrice ?? order.grandTotal ?? order.amount ?? order.total ?? 0
+      ),
       0
     );
 
@@ -726,10 +741,12 @@ export default function AdminDashboard() {
       totalOrders: orders.length,
       totalProducts: products.length,
       totalCustomers: registeredUsers.length,
-      pendingOrders: orders.filter(
-        (order) => ['Pending', 'Processing'].includes(order.status)
+      pendingOrders: orders.filter((order) =>
+        ['pending', 'processing'].includes(String(order.status || '').toLowerCase())
       ).length,
-      completedOrders: orders.filter((order) => order.status === 'Delivered').length,
+      completedOrders: orders.filter((order) =>
+        String(order.status || '').toLowerCase() === 'delivered'
+      ).length,
     };
   }, [orders, products, registeredUsers]);
 
@@ -864,12 +881,12 @@ export default function AdminDashboard() {
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {[
-                ['Total Revenue', money(metrics.totalRevenue), 'text-emerald-300'],
-                ['Total Orders', metrics.totalOrders, 'text-cyan-300'],
-                ['Total Products', metrics.totalProducts, 'text-purple-300'],
-                ['Registered Users', metrics.totalCustomers, 'text-blue-300'],
-                ['Pending Orders', metrics.pendingOrders, 'text-amber-300'],
-                ['Delivered Orders', metrics.completedOrders, 'text-emerald-200'],
+                ['Total Revenue', sectionErrors.orders ? '—' : money(metrics.totalRevenue), 'text-emerald-300'],
+                ['Total Orders', sectionErrors.orders ? '—' : metrics.totalOrders, 'text-cyan-300'],
+                ['Total Products', sectionErrors.products ? '—' : metrics.totalProducts, 'text-purple-300'],
+                ['Registered Users', sectionErrors.customers ? '—' : metrics.totalCustomers, 'text-blue-300'],
+                ['Pending Orders', sectionErrors.orders ? '—' : metrics.pendingOrders, 'text-amber-300'],
+                ['Delivered Orders', sectionErrors.orders ? '—' : metrics.completedOrders, 'text-emerald-200'],
               ].map(([label, value, color]) => (
                 <div key={label} className="rounded-2xl border border-slate-800 bg-[#080d1a] p-5">
                   <p className="text-xs font-bold uppercase text-slate-400">{label}</p>
@@ -1361,13 +1378,12 @@ export default function AdminDashboard() {
         );
 
       case 'cms':
-        return (
-          <Panel title="Website Pages (CMS)">
-            <p className="text-sm text-slate-400">
-              CMS pages are not included in the available API responses. This section remains available instead of showing a blank screen.
-            </p>
-          </Panel>
-        );
+        return tableFor('Website Pages (CMS)', cmsPages, [
+          { key: 'title', label: 'Page', render: (row) => row.title || row.name },
+          { key: 'slug', label: 'Slug', render: (row) => row.slug || row.path },
+          { key: 'status', label: 'Status' },
+          { key: 'updatedAt', label: 'Updated', render: (row) => row.updatedAt ? new Date(row.updatedAt).toLocaleDateString() : '—' },
+        ], null, 'cms');
 
       case 'settings':
         return (

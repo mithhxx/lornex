@@ -1,4 +1,12 @@
-# React + Vite
+# Lornex Storefront
+
+## Configuration
+
+Set `VITE_API_URL=https://lornex-1.onrender.com` in Netlify for the production backend. The storefront defaults to this URL when the variable is omitted and normalizes trailing slashes or a trailing `/api` path.
+
+Set `VITE_GOOGLE_CLIENT_ID` to enable Google sign-in and `VITE_ADMIN_EMAILS` to identify storefront accounts allowed to open the admin dashboard.
+
+Run `npm install`, `npm run lint`, and `npm run build` to validate the frontend.
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
