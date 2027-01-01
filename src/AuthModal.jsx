@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import axios from 'axios';
+import { api } from './api';
 import { useGoogleLogin } from '@react-oauth/google';
 import { motion, AnimatePresence, useMotionValue, useSpring, useMotionTemplate } from 'framer-motion';
-import { API_BASE } from './config';
 import {
   Mail,
   Lock,
@@ -118,7 +118,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
           headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
         });
 
-        const backendRes = await axios.post(`${API_BASE}/api/users/google-login`, {
+        const backendRes = await api.post('/api/users/google-login', {
           name: res.data.name || 'Lornex User',
           email: res.data.email,
           googleId: res.data.sub,
@@ -163,7 +163,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
             referralCode: formData.referralCode,
           };
 
-      const res = await axios.post(`${API_BASE}${endpoint}`, payload);
+      const res = await api.post(endpoint, payload);
       onLoginSuccess(res.data);
       resetAndClose();
     } catch (err) {
@@ -186,7 +186,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
           setLoading(false);
           return;
         }
-        const res = await axios.post(`${API_BASE}/api/users/send-otp`, {
+        const res = await api.post('/api/users/send-otp', {
           mobile: mobileNumber.trim(),
         });
         if (res.data?.success === false) {
@@ -204,7 +204,7 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
         return;
       }
 
-      const verifyRes = await axios.post(`${API_BASE}/api/users/verify-otp`, {
+      const verifyRes = await api.post('/api/users/verify-otp', {
         mobile: mobileNumber.trim(),
         otp: otp.trim(),
       });
@@ -234,13 +234,13 @@ const AuthModal = ({ isOpen, onClose, onLoginSuccess }) => {
     setLoading(true);
     try {
       if (!resetSent) {
-        const res = await axios.post(`${API_BASE}/api/users/forgot-password`, {
+        const res = await api.post('/api/users/forgot-password', {
           email: resetEmail.trim(),
         });
         setResetSent(true);
         if (res.data?.demoResetCode) setDemoResetHint(res.data.demoResetCode);
       } else {
-        await axios.post(`${API_BASE}/api/users/reset-password`, {
+        await api.post('/api/users/reset-password', {
           email: resetEmail.trim(),
           resetCode: resetCode.trim(),
           newPassword,

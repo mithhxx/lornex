@@ -1,7 +1,6 @@
 import { useState, useEffect, memo } from 'react';
-import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
-import { API_BASE } from '../config';
+import { api } from '../api';
 import StoreImage from './StoreImage';
 import {
   X,
@@ -152,7 +151,7 @@ const CheckoutModal = memo(
     const handleRedeemGiftCard = async () => {
       if (!giftCardInput.trim()) return;
       try {
-        const res = await axios.post(`${API_BASE}/api/admin/giftcards/redeem`, {
+        const res = await api.post('/api/admin/giftcards/redeem', {
           code: giftCardInput.trim(),
         });
         if (res.data?.valid) {
@@ -255,15 +254,13 @@ const CheckoutModal = memo(
       };
 
       try {
-        const response = await fetch(`${API_BASE}/api/orders`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(orderPayload),
-        });
-
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.message || 'Failed to place order.');
+        const response = await api.post('/api/orders', orderPayload);
+        const data = response.data?.order ||
+          response.data?.data?.order ||
+          response.data?.data ||
+          response.data;
+        if (!data || response.data?.success === false) {
+          throw new Error(response.data?.message || 'Failed to place order.');
         }
 
         const generatedOrderId =
@@ -274,7 +271,7 @@ const CheckoutModal = memo(
 
         const receipt = {
           orderId: generatedOrderId,
-          dbId: data._id,
+          dbId: data._id || data.id,
           customer: fullName.trim(),
           phone: phone.trim(),
           fullAddress: fullFormattedAddress,

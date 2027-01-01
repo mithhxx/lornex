@@ -1,7 +1,6 @@
 import { useState, useEffect, memo } from 'react';
-import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
-import { API_BASE } from '../config';
+import { api } from '../api';
 import StoreImage from './StoreImage';
 import {
   X,
@@ -105,7 +104,7 @@ const ProductDetailsModal = memo(
       if (pincode.trim().length < 6) return;
       setCheckingPin(true);
       try {
-        const res = await axios.get(`${API_BASE}/api/store/check-pincode/${pincode.trim()}`);
+        const res = await api.get(`/api/store/check-pincode/${encodeURIComponent(pincode.trim())}`);
         setPincodeStatus(res.data);
       } catch (error) {
         setPincodeStatus({
@@ -123,7 +122,7 @@ const ProductDetailsModal = memo(
       setSubmittingReview(true);
       try {
         if (!product._id.startsWith('lornex-')) {
-          const res = await axios.post(`${API_BASE}/api/products/${product._id}/reviews`, {
+          const res = await api.post(`/api/products/${encodeURIComponent(product._id)}/reviews`, {
             name: user?.name || 'Verified Buyer',
             rating: ratingInput,
             comment: commentInput.trim(),
